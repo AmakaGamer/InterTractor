@@ -87,12 +87,11 @@ Rule of thumb from RODI: *one level done well beats five half-done* — if a lev
 - [ ] M4: README L3 section + numbers for slides
 
 ## Workstream C — App & reports
-**Status:** M0 scaffold done on `c/m0-scaffold` (API `/health` + Android app connection screen), verified on the
-Android phone over the venue Wi-Fi; level endpoints wait for A's `rodi/contracts.py` · **Blockers:** contracts.py (A)
+**Status:** M0 done: API v1 on mocks (D-011, CONTRACT.md §5), 310 tests green; next M1 Flutter flow · **Blockers:** none (0.5 mm manual tread uncertainty to confirm with B)
 - [x] M0: FastAPI stub — `rodi/api/` (`uvicorn rodi.api:app --host 0.0.0.0 --port 8000`), typed errors, `/health`, tests in `tests/api/`
 - [x] M0: Flutter Android project `app/` with connection screen calling `/health` (D-008); `flutter test` green
 - [x] M0: verify from the real phone over the venue Wi-Fi (connect, server down, wrong address: all OK)
-- [ ] M0: level endpoints on mocks (after `contracts.py` lands)
+- [x] M0: level endpoints on mocks: inspections, uploads → jobs, manual edits, `/tyre-codes`, damage review (D-011)
 - [ ] M1: Flutter flow: vehicle → 4 tyres (sidewall + tread photos per protocol) → upload → results
 - [ ] M2: L4 customer report (per-tyre depth + traffic light, axle recommendation, tyre size/age)
 - [ ] M2: L5 intake sheet: 360° video capture/upload, top-down car with numbered pins, confirm/reject per item, PDF like RODI's

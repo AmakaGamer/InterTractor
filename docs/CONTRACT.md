@@ -100,20 +100,21 @@ stdout = JSON Lines (one element per line, sorted keys); `--out DIR` also writes
 invalid. Position (`FL/FR/RL/RR`) is inferred from the element id. When RODI tells us their JSON format, only
 `to_output()` in `rodi/cli.py` changes (adapter, D-004).
 
-## 5. Proposed HTTP API (C finalises in `rodi/api.py`; update this table when it changes)
+## 5. HTTP API v1 (built in `rodi/api/`, D-011; update this table when it changes)
 | Method | Path | Body → Response |
 |---|---|---|
-| GET | `/health` | → `{status, schema_version, mocked: [...]}` |
-| POST | `/inspections` | `{vehicle, kind}` → `Inspection` |
+| GET | `/health` | → `{status, service, version, schema_version, mocks, mocked: [...]}` |
+| POST | `/inspections` | `{vehicle?, kind?, notes?}` → 201 `Inspection` (FL, FR, RL, RR seeded, always sorted) |
 | GET | `/inspections/{id}` | → `Inspection` |
-| POST | `/inspections/{id}/tyres/{position}/sidewall` | multipart images → `Job` |
-| POST | `/inspections/{id}/tyres/{position}/tread` | multipart 1–3 images → `Job` |
-| PUT | `/inspections/{id}/tyres/{position}` | manual `TyreInspection` (origin `manual`) → `Inspection` |
-| POST | `/inspections/{id}/walkaround` | multipart video → `Job` |
-| PATCH | `/inspections/{id}/damages/{damage_id}` | `{review, review_note}` → `DamageItem` |
-| GET | `/jobs/{job_id}` | → `Job` (`result` is discriminated by `level`) |
-| GET | `/inspections/{id}/report.pdf` · `/intake.pdf` | → PDF |
-| GET | `/artifacts/{ref}` | frames/crops referenced by `Evidence.frame_ref` / `crop_ref` |
+| POST | `/inspections/{id}/tyres/{position}/sidewall` | multipart `files` 1–3 images (jpeg/png/heic) → 202 `Job` |
+| POST | `/inspections/{id}/tyres/{position}/tread` | multipart `files` 1–3 images → 202 `Job` |
+| POST | `/inspections/{id}/walkaround` | multipart `file` 1 video (mp4/mov) → 202 `Job` |
+| GET | `/jobs/{job_id}` | → `Job` (`result` discriminated by `level`; `error.code=superseded` on DONE = re-GET the inspection) |
+| POST | `/tyre-codes` | `{text, inspection_id?, position?}` → `TyreCodeResult` (L1, sync; stored in the sidewall slot only if ok/low_confidence) |
+| PUT | `/inspections/{id}/tyres/{position}/sidewall` | manual `{text}` → `Inspection` (server parses; `origin=manual`) |
+| PUT | `/inspections/{id}/tyres/{position}/tread` | manual `{inner_mm, centre_mm, outer_mm}` → `Inspection` (server sets uncertainty + `needs_verification`) |
+| PATCH | `/inspections/{id}/damages/{damage_id}` | `{review, review_note?}` → `DamageItem` |
+| later | `/inspections/{id}/report.pdf` · `/intake.pdf` · `/artifacts/{ref}` | not in M0 |
 Errors: `ApiError{code, message, element_id}`. Element ids for API calls: `<inspection_id>_<position>`.
 
 ## 6. Changing the contract

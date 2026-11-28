@@ -96,3 +96,21 @@ Template:
 - **Why:** RODI staff were not available to give the official schema/test-set format; these defaults accept every plausible layout (files, folders, prefixes) and keep the adapter in one function. The registry lets all three slots integrate from minute one.
 - **Alternatives:** wait for RODI (blocks everyone); a fixed input manifest format (would fail if their test set looks different).
 - **Impact:** B's capture protocol must name files/folders per tyre compatibly (folder or `<tyre_id>_<n>`). Ask RODI the open questions when they are back and record the answers as a new entry.
+
+## D-011 · HTTP API v1: inspection-centric, background jobs, server-built manual edits
+- **When / who:** Sat, M0 · C
+- **Status:** active
+- **Decision:** the app works on one `Inspection` per vehicle (`POST /inspections` seeds FL/FR/RL/RR). Each slot
+  (`<pos>.sidewall`, `<pos>.tread`, `walkaround`) takes an upload that becomes a background `Job` (`GET /jobs/{id}`);
+  the newest writer of a slot wins (late or superseded jobs are dropped, flagged `error.code=superseded`), and a failed
+  retake never overwrites a good value. Manual edits are built on the server from typed fields only (`PUT …/sidewall
+  {text}`, `PUT …/tread {inner_mm, centre_mm, outer_mm}` with `manual_tread_uncertainty_mm`=0.5, to agree with B);
+  mock data can never be stored as manual. L5 items get `PATCH …/damages/{id}` confirm/reject (D-006). Storage: one
+  JSON file per inspection in `data/inspections/` with a history of replaced values; uploads in `data/uploads/<id>/`
+  (magic-byte MIME, size caps, request-size limit, server filenames). Single uvicorn worker. Full table: CONTRACT.md §5.
+- **Why:** the reports (L4/L5) need everything about one car together; the receptionist keeps shooting while AI
+  runs (< 3 min); honest uncertainty survives manual entry; a restart mid-demo loses nothing.
+- **Alternatives:** stateless per-level endpoints (app stitches results); waiting for each result (too slow);
+  client-sent result models for edits (let mock values pass as manual); SQLite (overkill).
+- **Impact:** A/B need nothing new (functions via `rodi/services.py`). B: confirm the 0.5 mm manual gauge
+  uncertainty. C's Flutter app builds on this table.
