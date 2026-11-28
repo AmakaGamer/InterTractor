@@ -30,7 +30,7 @@ import sys
 import time
 from collections import Counter
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Literal
@@ -74,6 +74,7 @@ class Element:
     element_id: str
     text: str | None = None
     files: tuple[Path, ...] = ()
+    missing: bool = False  # the input path does not exist: reported as an error row
 
 
 def infer_position(element_id: str) -> TyrePosition | None:
@@ -122,6 +123,10 @@ def _image_folders(root: Path, exts: frozenset[str], exclude: Path | None = None
         if not any(_skippable_part(part) for part in d.relative_to(root).parts) and not _inside(d, skip)
     ]
     return [d for d in visible if _files_in(d, exts)]
+
+
+def _missing_inputs(inputs: Sequence[str]) -> list[Path]:
+    return [Path(raw) for raw in inputs if not Path(raw).exists()]
 
 
 def _expand(inputs: Sequence[str], exts: frozenset[str], exclude: Path | None = None) -> list[Path]:
@@ -224,7 +229,7 @@ def dedupe_ids(elements: Sequence[Element]) -> list[Element]:
             n += 1
             candidate = safe_id(f"{el.element_id[:58]}_{n}")
         used.add(candidate)
-        out.append(el if candidate == el.element_id else Element(candidate, el.text, el.files))
+        out.append(el if candidate == el.element_id else replace(el, element_id=candidate))
     return out
 
 
@@ -247,6 +252,9 @@ def run_element(
         return _error_result(
             level, el.element_id, "level not implemented yet (run with --mock for placeholders)"
         )
+    if el.missing:
+        name = el.files[0].name if el.files else el.element_id
+        return _error_result(level, el.element_id, f"input not found: {name}")
     try:
         if level == 1:
             return services.parse_tyre_code(el.text or "", element_id=el.element_id)
@@ -303,6 +311,14 @@ def _collect(level: Level, inputs: Sequence[str], group: str, exclude: Path | No
     return collect_files(inputs, IMAGE_EXTS, default if group == "default" else group, exclude)
 
 
+def _missing_elements(inputs: Sequence[str]) -> list[Element]:
+    """One element per nonexistent input path; ``run_element`` turns it into an ``error`` row."""
+    return [
+        Element(safe_id(p.stem or p.name or "input"), files=(p,), missing=True)
+        for p in _missing_inputs(inputs)
+    ]
+
+
 def run_elements(
     level: Level,
     elements: Sequence[Element],
@@ -344,7 +360,9 @@ def run_elements(
 def run(level: Level, inputs: Sequence[str], *, out_dir: Path | None, group: str, kind: InspectionKind,
         mock: bool, emit: Callable[[str], None] = print) -> RunSummary:  # fmt: skip
     """Run every element of one level and emit/write its JSON. Returns the run summary."""
-    elements = dedupe_ids(_collect(level, inputs, group))
+    elements = dedupe_ids(
+        [*_collect(level, inputs, group), *(_missing_elements(inputs) if level != 1 else [])]
+    )
     return run_elements(level, elements, out_dir=out_dir, kind=kind, mock=mock, emit=emit)[0]
 
 
@@ -454,7 +472,9 @@ def build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument("level", choices=["1", "2", "3", "5", "all", "schema"])
     parser.add_argument(
-        "inputs", nargs="*", help="codes (L1), images/folders (L2/L3), videos (L5), the test-set root (all)"
+        "inputs",
+        nargs="*",
+        help="codes (L1), images/folders (L2/L3), videos (L5), the test-set root (all); a missing path yields an error row",
     )
     parser.add_argument("--out", type=Path, default=None, help="folder for <element_id>.json + summary.json")
     parser.add_argument(
@@ -496,7 +516,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     summary = run(
         level, args.inputs, out_dir=args.out, group=args.group, kind=InspectionKind(args.kind), mock=args.mock
     )
-    if summary.n_elements == 0:
+    if summary.n_elements == 0 or (level != 1 and len(_missing_inputs(args.inputs)) == len(args.inputs)):
+        # error rows for missing paths were already emitted above; exit 2 only when nothing exists at all
         print("error: no usable inputs found", file=sys.stderr)
         return 2
     return 0
