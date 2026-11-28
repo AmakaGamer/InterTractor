@@ -11,6 +11,8 @@ import logging
 import math
 from dataclasses import dataclass, field
 
+from rodi.contracts import Flag
+
 logger = logging.getLogger(__name__)
 
 
@@ -139,4 +141,4 @@ class DepthEstimate:
 
     depth_mm: float
     u_mm: float
-    flags: tuple[str, ...]
+    flags: tuple[Flag, ...] = ()

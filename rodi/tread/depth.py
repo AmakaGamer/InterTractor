@@ -1,0 +1,84 @@
+"""Stage-6 depth estimator: visible-band model from one coin detection.
+
+Pure, side-effect-free. Converts a detected coin ellipse + the rib-top row + the
+mm/px scale into a single-zone :class:`~rodi.tread.types.DepthEstimate`. Zone
+assignment (stage 4), scale derivation (stage 5) and per-tyre aggregation
+(stage 7) live in sibling modules.
+
+Method (plan section 3, steps 5-6): the coin stands edge-down on the groove floor, so
+the visible rim band above the rib surface is ``rib_top_y - coin_top_y`` pixels.
+Converting to mm gives ``band_mm``; the depth is ``coin_rim_mm - band_mm``.
+"""
+
+from __future__ import annotations
+
+import logging
+import math
+
+from rodi.contracts import Flag, FlagCode, clamp_depth
+from rodi.tread.types import CoinDetection, CoinSpec, DepthEstimate
+
+logger = logging.getLogger(__name__)
+
+# One-sigma rounding floor: never report a smaller uncertainty than the contract
+# depth resolution (0.1 mm), so confidence intervals stay honest.
+_U_FLOOR_MM: float = 0.1
+_DEFAULT_COIN_SPEC = CoinSpec()
+
+
+def estimate_depth(
+    coin: CoinDetection,
+    rib_top_y_px: float,
+    mm_per_px: float,
+    *,
+    coin_spec: CoinSpec = _DEFAULT_COIN_SPEC,
+) -> DepthEstimate:
+    """Estimate groove depth from one coin ellipse and the rib-top row.
+
+    Parameters
+    ----------
+    coin:
+        Detected coin ellipse (from stage 2); ``coin.ellipse.a_px/b_px`` in
+        pixels, ``fit_residual_px`` the RMS residual of the ellipse fit.
+    rib_top_y_px:
+        y coordinate (pixels) of the rib (tread) surface along the groove axis.
+    mm_per_px:
+        Scale derived from the coin's measured diameter. Must be > 0.
+    coin_spec:
+        Physical coin spec (default €1); ``rim_mm`` is the known rim height.
+
+    Returns
+    -------
+    DepthEstimate
+        ``depth_mm`` clamped to the contract's plausible range; ``u_mm`` is one
+        sigma (always > 0); ``flags`` may include ``VALUE_CLAMPED``. Never raises.
+    """
+    if mm_per_px <= 0.0:
+        logger.warning("estimate_depth: invalid mm_per_px=%r; returning clamped zero", mm_per_px)
+        return DepthEstimate(
+            depth_mm=0.0,
+            u_mm=_U_FLOOR_MM,
+            flags=(Flag(code=FlagCode.VALUE_CLAMPED, message="invalid mm_per_px", field="depth_mm"),),
+        )
+
+    coin_top_y_px = coin.ellipse.cy_px - coin.ellipse.b_px
+    band_px = max(0.0, rib_top_y_px - coin_top_y_px)
+    band_mm = band_px * mm_per_px
+    depth_raw_mm = coin_spec.rim_mm - band_mm
+
+    depth_mm, clamp_flag = clamp_depth(depth_raw_mm)
+    flags: tuple[Flag, ...] = (clamp_flag,) if clamp_flag is not None else ()
+
+    u_scale = (coin.fit_residual_px / coin.ellipse.a_px) * max(depth_raw_mm, _U_FLOOR_MM)
+    u_mm = math.sqrt(u_scale * u_scale + _U_FLOOR_MM * _U_FLOOR_MM)
+
+    logger.debug(
+        "estimate_depth: band_px=%.2f band_mm=%.3f raw=%.3f -> depth=%.3f u=%.3f flags=%d",
+        band_px,
+        band_mm,
+        depth_raw_mm,
+        depth_mm,
+        u_mm,
+        len(flags),
+    )
+    return DepthEstimate(depth_mm=depth_mm, u_mm=u_mm, flags=flags)
