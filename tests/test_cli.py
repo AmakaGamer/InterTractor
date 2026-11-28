@@ -9,7 +9,7 @@ import pytest
 
 from rodi import cli
 from rodi import services as services_mod
-from rodi.contracts import PUBLIC_MODELS, TreadResult, TyrePosition
+from rodi.contracts import PUBLIC_MODELS, FlagCode, Origin, Status, TreadResult, TyreCodeResult, TyrePosition
 from rodi.errors import RodiError
 from rodi.services import get_services
 
@@ -201,3 +201,46 @@ def test_committed_json_schemas_are_up_to_date(tmp_path: Path) -> None:
     cli.export_schemas(tmp_path)
     for fresh in tmp_path.iterdir():
         assert (committed / fresh.name).read_text() == fresh.read_text(), f"{fresh.name} is stale"
+
+
+# --- L1 with the real parser (no --mock) ---------------------------------------------------------------------
+
+
+def test_registry_serves_real_l1_parser_and_still_mocks_l2() -> None:
+    services = get_services(use_mocks=False)
+    assert "parse_tyre_code" not in services.mocked
+    assert "read_sidewall" in services.mocked
+
+
+def test_level1_real_parser_writes_one_json_per_element_and_summary(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    out = tmp_path / "out"
+    code, rows = run_cli(["1", "205/55 R16 91V", "garbage", "--out", str(out)], capsys)
+    assert code == 0
+    assert sorted(p.name for p in out.iterdir()) == ["code_001.json", "code_002.json", "summary.json"]
+    results = [TyreCodeResult.model_validate_json(p.read_text()) for p in sorted(out.glob("code_*.json"))]
+    good, bad = results
+    assert good.status is Status.OK
+    assert good.spec is not None and good.spec.load_kg == 615 and good.spec.speed_kmh == 240
+    assert bad.status is Status.UNMEASURABLE and bad.reason
+    for result in results:
+        assert result.meta.method == "l1_parser"
+        assert result.origin is Origin.AUTO
+        assert FlagCode.MOCK_DATA not in {f.code for f in result.flags}
+    assert json.loads((out / "summary.json").read_text())["n_elements"] == 2
+    assert [r["element_id"] for r in rows] == ["code_001", "code_002"]
+
+
+def test_level1_real_parser_txt_file_skips_blank_lines_and_is_deterministic(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    codes = tmp_path / "tyres.txt"
+    codes.write_text("205/55 R16 91V\n\n   \n225/45ZR17 94Y\nnot a tyre\n", encoding="utf-8")
+    code, rows = run_cli(["1", str(codes)], capsys)
+    assert code == 0
+    assert [r["element_id"] for r in rows] == ["tyres_001", "tyres_004", "tyres_005"]
+    assert [r["status"] for r in rows] == ["ok", "ok", "unmeasurable"]
+    code2, rows2 = run_cli(["1", str(codes)], capsys)
+    assert code2 == 0
+    assert rows2 == rows
