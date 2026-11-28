@@ -152,6 +152,22 @@ def test_no_key_factory_failure_is_error_without_secret(
     assert result.spec is None and result.reason and "GEMINI_API_KEY is not set" in result.reason
 
 
+def test_default_client_is_built_once_and_reused_across_tyres(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The fallback circuit breaker lives on the client: a new client per tyre would reset it every time."""
+    built: list[FakeLLMClient] = []
+
+    def factory() -> FakeLLMClient:
+        built.append(FakeLLMClient(responses=[ProviderRefusalError("blocked")] * 6))
+        return built[-1]
+
+    monkeypatch.setattr("rodi.tyre.sidewall.get_llm_client", factory)
+    read_sidewall([img(tmp_path)], element_id="t1")
+    read_sidewall([img(tmp_path)], element_id="t2")
+    assert len(built) == 1 and len(built[0].calls) == 2
+
+
 def test_refusal_is_flagged(tmp_path: Path) -> None:
     result, client = run(tmp_path, [ProviderRefusalError("blocked")])
     assert len(client.calls) == 1 and FlagCode.LLM_REFUSED in codes(result)
@@ -330,3 +346,57 @@ def test_unexpected_client_exception_text_never_reaches_the_result(
     result = read_sidewall([img(tmp_path)], element_id="t1")
     assert result.status is Status.ERROR and "RuntimeError" in (result.reason or "")
     assert "sk-very-secret" not in result.model_dump_json()
+
+
+def test_model_switch_mid_tyre_is_recorded(tmp_path: Path) -> None:
+    class Client(FakeLLMClient):
+        """Model id changes after the first call, like a provider fallback kicking in mid-tyre."""
+
+        @property
+        def model_id(self) -> str:
+            return "model-a" if len(self.calls) <= 1 else "model-b"
+
+    client = Client(responses=[sread(), sread()])
+    result = read_sidewall([img(tmp_path)], element_id="t1", client=client, reference_date=REF)
+    assert result.meta.model == "model-b" and result.meta.extra["models"] == "model-a,model-b"
+
+
+class _FallbackLike(FakeLLMClient):
+    """Fake exposing ``primary_model_id`` like FallbackVisionClient; ``answer_models`` is consumed per call."""
+
+    def __init__(self, responses: list[BaseModel | str | Exception], answer_models: list[str]) -> None:
+        super().__init__(responses=responses)
+        self.answer_models = answer_models
+        self.current = "model-a"
+
+    @property
+    def primary_model_id(self) -> str:
+        return "model-a"
+
+    @property
+    def model_id(self) -> str:
+        return self.current
+
+    def generate_structured(self, **kwargs: object) -> BaseModel:  # type: ignore[override]
+        result = super().generate_structured(**kwargs)  # type: ignore[arg-type]
+        self.current = self.answer_models.pop(0)
+        return result
+
+
+def test_fallback_used_flag_is_recorded_without_status_change(tmp_path: Path) -> None:
+    client = _FallbackLike([sread(), sread()], ["model-b", "model-b"])
+    result = read_sidewall([img(tmp_path)], element_id="t1", client=client, reference_date=REF)
+    assert result.meta.extra["fallback_used"] is True and result.meta.model == "model-b"
+    assert result.status is Status.OK
+
+
+def test_no_fallback_flag_when_primary_answers(tmp_path: Path) -> None:
+    client = _FallbackLike([sread(), sread()], ["model-a", "model-a"])
+    result = read_sidewall([img(tmp_path)], element_id="t1", client=client, reference_date=REF)
+    assert "fallback_used" not in result.meta.extra and result.meta.model == "model-a"
+
+
+def test_meta_model_is_none_when_no_model_answered(tmp_path: Path) -> None:
+    client = FakeLLMClient(responses=[ExternalServiceError("down")])
+    result = read_sidewall([img(tmp_path)], element_id="t1", client=client, reference_date=REF)
+    assert result.meta.model is None

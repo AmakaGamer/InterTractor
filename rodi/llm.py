@@ -15,6 +15,7 @@ import logging
 import os
 import random
 import tempfile
+import threading
 import time
 from abc import ABC, abstractmethod
 from collections.abc import Callable, Mapping, Sequence
@@ -39,6 +40,8 @@ BACKOFF_BASE_S = 1.0  # delay = base * 2**n + jitter(0..base)
 TEMPERATURE = 0.0  # determinism; cache is the real reproducibility mechanism
 _CACHE_FORMAT_VERSION = 1
 _JITTER_SEED = 0  # standards: seed every RNG
+FALLBACK_COOLDOWN_S = 300.0  # guess: how long a failed primary is skipped before being probed again
+FALLBACK_TRIP_FAILURES = 2  # guess: consecutive non-transient primary failures before the breaker opens
 
 
 @dataclass(frozen=True)
@@ -187,7 +190,8 @@ def retry_transient(
             transient = is_transient(exc)
             if not transient or attempt == max_attempts:
                 suffix = f" after {attempt} attempts" if transient else ""
-                raise ExternalServiceError(describe_error(provider, exc) + suffix) from None
+                message = describe_error(provider, exc) + suffix
+                raise (ProviderUnavailableError if transient else ExternalServiceError)(message) from None
             delay_s = backoff_base_s * 2 ** (attempt - 1) + jitter() * backoff_base_s
             logger.warning(
                 "%s transient error %s; retry %d in %.1fs", provider, type(exc).__name__, attempt, delay_s
@@ -299,6 +303,10 @@ class RawResult:
 
 class ProviderRefusalError(ExternalServiceError):
     """The provider declined to answer (safety/recitation/policy block): not a transport failure, not retried."""
+
+
+class ProviderUnavailableError(ExternalServiceError):
+    """Transient errors (429/5xx/timeouts) persisted through every retry: the provider is down or overloaded."""
 
 
 class LLMOutputInvalidError(ExternalServiceError):
@@ -423,29 +431,198 @@ class CachedVisionClient(ABC):
 
 
 # --------------------------------------------------------------------------------------------------
+# Provider fallback
+
+
+class FallbackVisionClient:
+    """Primary provider with automatic fallback and a circuit breaker. Thread-safe (shared by API threads).
+
+    A primary ``ExternalServiceError`` sends that call to the fallback. Refusals and invalid output are content
+    outcomes and propagate: switching provider would be provider-shopping. The breaker opens (primary skipped for
+    ``cooldown_s``) immediately on ``ProviderUnavailableError`` (transient retries exhausted) or after
+    ``trip_failures`` consecutive other failures. If the fallback fails while the primary was skipped, the
+    primary is tried once before giving up.
+    ``model_id`` is the plain model id (same form as non-fallback clients) of the client that answered the last
+    call *made by the calling thread*; before any call it is the primary's.
+    """
+
+    def __init__(
+        self,
+        primary: VisionLLM,
+        fallback: VisionLLM,
+        *,
+        cooldown_s: float = FALLBACK_COOLDOWN_S,
+        trip_failures: int = FALLBACK_TRIP_FAILURES,
+        clock: Callable[[], float] = time.monotonic,
+        primary_name: str = "primary",
+        fallback_name: str = "fallback",
+    ) -> None:
+        self._primary = primary
+        self._fallback = fallback
+        self._cooldown_s = cooldown_s
+        self._trip_failures = trip_failures
+        self._clock = clock
+        self._names = (primary_name, fallback_name)
+        self._lock = threading.Lock()
+        self._skip_primary_until_s: float | None = None
+        self._consecutive_failures = 0
+        self._local = threading.local()  # .answerer: the client that answered this thread's last call
+
+    @property
+    def model_id(self) -> str:
+        return self._answerer().model_id
+
+    @property
+    def primary_model_id(self) -> str:
+        """Model id of the primary provider (lets callers tell that the fallback answered)."""
+        return self._primary.model_id
+
+    def _answerer(self) -> VisionLLM:
+        answerer: VisionLLM = getattr(self._local, "answerer", self._primary)
+        return answerer
+
+    def generate_structured(
+        self, *, prompt: str, images: Sequence[ImageInput], schema: type[T], prompt_version: str
+    ) -> T:
+        primary_error: ExternalServiceError | None = None
+        if self._primary_available():
+            try:
+                return self._try_primary(prompt, images, schema, prompt_version)
+            except (ProviderRefusalError, LLMOutputInvalidError):
+                raise
+            except ExternalServiceError as exc:
+                primary_error = exc
+        try:
+            result = self._fallback.generate_structured(
+                prompt=prompt, images=images, schema=schema, prompt_version=prompt_version
+            )
+        except (ProviderRefusalError, LLMOutputInvalidError):
+            raise
+        except ExternalServiceError as exc:
+            if primary_error is None:  # primary was skipped: probe it once before giving up
+                try:
+                    return self._try_primary(prompt, images, schema, prompt_version)
+                except (ProviderRefusalError, LLMOutputInvalidError):
+                    raise
+                except ExternalServiceError as probe_exc:
+                    primary_error = probe_exc
+            raise ExternalServiceError(
+                f"vision providers {self._names[0]} and {self._names[1]} both failed "
+                f"({type(primary_error).__name__}, {type(exc).__name__})"
+            ) from None
+        self._local.answerer = self._fallback
+        return result
+
+    def _try_primary(self, prompt: str, images: Sequence[ImageInput], schema: type[T], version: str) -> T:
+        try:
+            result = self._primary.generate_structured(
+                prompt=prompt, images=images, schema=schema, prompt_version=version
+            )
+        except (ProviderRefusalError, LLMOutputInvalidError):
+            self._local.answerer = self._primary
+            raise
+        except ExternalServiceError as exc:
+            self._record_primary_failure(exc)
+            raise
+        self._local.answerer = self._primary
+        with self._lock:
+            self._consecutive_failures = 0
+            self._skip_primary_until_s = None
+        return result
+
+    def _record_primary_failure(self, exc: ExternalServiceError) -> None:
+        with self._lock:
+            self._consecutive_failures += 1
+            trip = (
+                isinstance(exc, ProviderUnavailableError) or self._consecutive_failures >= self._trip_failures
+            )
+            if trip:
+                self._skip_primary_until_s = self._clock() + self._cooldown_s
+        logger.warning(
+            "vision provider %s failed (%s); using %s%s",
+            self._names[0],
+            type(exc).__name__,
+            self._names[1],
+            f" for the next {self._cooldown_s:.0f}s" if trip else " for this call",
+        )
+
+    def _primary_available(self) -> bool:
+        with self._lock:
+            until_s = self._skip_primary_until_s
+        return until_s is None or self._clock() >= until_s
+
+
+# --------------------------------------------------------------------------------------------------
 # Factory
 
 _KEY_ENV = {"gemini": "GEMINI_API_KEY", "openai": "OPENAI_API_KEY"}
 
 
-def get_llm_client(settings: Settings | None = None) -> VisionLLM:
-    """Client for ``settings.vlm_provider`` (default: process settings).
-
-    ``fake`` -> FakeLLMClient; ``local`` -> not implemented; real providers need RODI_VLM_MODEL and their API
-    key (errors name the variable, never a value). SDKs are imported lazily by the adapter builders.
-    """
-    cfg = settings if settings is not None else get_settings()
+def _check_provider_config(cfg: Settings, *, model_var: str = "RODI_VLM_MODEL") -> None:
+    """Raise ExternalServiceError (naming the variable, never a value) if the real provider is unusable."""
     provider = cfg.vlm_provider
-    if provider == "fake":
-        return FakeLLMClient()
-    if provider == "local":
-        raise ExternalServiceError("local vision provider is not implemented")
     if not cfg.vlm_model:
-        raise ExternalServiceError("RODI_VLM_MODEL is not set")
+        raise ExternalServiceError(f"{model_var} is not set")
     key = cfg.gemini_api_key if provider == "gemini" else cfg.openai_api_key
     if key is None or not key.get_secret_value():
         raise ExternalServiceError(f"{_KEY_ENV[provider]} is not set")
-    return _build_provider_client(cfg)
+
+
+def _try_build(cfg: Settings, *, model_var: str) -> tuple[VisionLLM | None, ExternalServiceError | None]:
+    try:
+        _check_provider_config(cfg, model_var=model_var)
+        return _build_provider_client(cfg), None
+    except ExternalServiceError as exc:
+        return None, exc
+
+
+def get_llm_client(settings: Settings | None = None) -> VisionLLM:
+    """Client for ``settings.vlm_provider`` (default: process settings), with optional provider fallback.
+
+    ``fake`` -> FakeLLMClient; ``local`` -> not implemented; real providers need RODI_VLM_MODEL and their API
+    key (errors name the variable, never a value). With ``vlm_fallback_provider`` set the result is a
+    ``FallbackVisionClient``; a misconfigured fallback is dropped with a warning, and a misconfigured primary is
+    replaced by a working fallback. If both are unusable the error names both problems.
+    SDKs are imported lazily by the adapter builders.
+    """
+    cfg = settings if settings is not None else get_settings()
+    if cfg.vlm_provider == "fake":
+        return FakeLLMClient()
+    if cfg.vlm_provider == "local":
+        raise ExternalServiceError("local vision provider is not implemented")
+    fallback_cfg = _fallback_settings(cfg)
+    primary, primary_exc = _try_build(cfg, model_var="RODI_VLM_MODEL")
+    if fallback_cfg is None:
+        if primary is None:
+            raise primary_exc or ExternalServiceError("vision provider is not configured")
+        return primary
+    fallback, fallback_exc = _try_build(fallback_cfg, model_var="RODI_VLM_FALLBACK_MODEL")
+    if primary is None and fallback is None:
+        raise ExternalServiceError(f"primary: {primary_exc}; fallback: {fallback_exc}")
+    if primary is None:
+        logger.warning(
+            "primary vision provider %s unavailable (%s); using fallback", cfg.vlm_provider, primary_exc
+        )
+        assert fallback is not None  # noqa: S101 - both-None handled above
+        return fallback
+    if fallback is None:
+        logger.warning("fallback vision provider %s ignored (%s)", fallback_cfg.vlm_provider, fallback_exc)
+        return primary
+    return FallbackVisionClient(
+        primary, fallback, primary_name=cfg.vlm_provider, fallback_name=fallback_cfg.vlm_provider
+    )
+
+
+def _fallback_settings(cfg: Settings) -> Settings | None:
+    """Settings that make ``_build_provider_client`` build the fallback, or None if no usable fallback is set."""
+    if cfg.vlm_fallback_provider is None:
+        return None
+    if cfg.vlm_fallback_provider == cfg.vlm_provider:
+        logger.warning("RODI_VLM_FALLBACK_PROVIDER equals RODI_VLM_PROVIDER; fallback ignored")
+        return None
+    return cfg.model_copy(
+        update={"vlm_provider": cfg.vlm_fallback_provider, "vlm_model": cfg.vlm_fallback_model}
+    )
 
 
 def _build_provider_client(settings: Settings) -> VisionLLM:

@@ -120,3 +120,11 @@ Template:
 - **Why:** self-reported model confidence is uncalibrated; corroboration is the cheapest guard against confident hallucinations (processing time is not graded).
 - **Alternatives:** single read (half the cost, more confident-wrong outputs); always 3 reads (cost).
 - **Impact:** C: L2 `low_confidence` results need the manual-check UI; API calls cost ~2 VLM calls per sidewall photo. Revisit `CONFIRM_READS_FOR_OK` after the eval.
+
+## D-014 · Automatic vision-provider fallback (Gemini → OpenAI)
+- **When / who:** Sat · A
+- **Status:** active
+- **Decision:** Optional `RODI_VLM_FALLBACK_PROVIDER` / `RODI_VLM_FALLBACK_MODEL` (Settings). `get_llm_client()` then returns a `FallbackVisionClient`: on a primary service failure the call goes to the fallback; refusals and invalid output are never re-asked elsewhere. Circuit breaker: primary skipped for `FALLBACK_COOLDOWN_S` (300 s) after exhausted transient retries or 2 consecutive failures; if the fallback fails during cooldown the primary is probed once. Thread-safe (lock + per-thread "who answered"); `read_sidewall` uses one process-wide default client (restart to pick up `.env` changes). Results record the answering model in `meta.model` and `meta.extra.fallback_used=true` when the fallback answered. Verified live 2026-11-28: every Gemini flash model returned 503/504 ("high demand"); `openai` / `gpt-5.4-mini` passed both smoke tests (incl. the real `SidewallRead` strict schema) and an end-to-end L2 CLI run (correct `205/55 R16 91V XL`, DOT 34/2023, 2 calls). Primary stays Gemini `gemini-3.6-flash` (D-012) until it is reachable and evaluated.
+- **Why:** a provider outage during the demo or the graded run must not zero L2; processing time is not graded.
+- **Alternatives:** manual `.env` switch (slow, error-prone under pressure); OpenAI as primary (not yet compared on our photos).
+- **Impact:** C/API: reuse one client per process; reports can show which model read a tyre. README must list both services (M4). Compare both models on `eval/l1l2_eval.py` once photos exist and pick the primary by accuracy.

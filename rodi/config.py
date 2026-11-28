@@ -17,6 +17,9 @@ class Settings(BaseSettings):
 
     vlm_provider: Literal["gemini", "openai", "local", "fake"] = "gemini"
     vlm_model: str | None = None  # chosen id recorded in DECISIONS + README; never hardcoded
+    # Optional second provider used when the primary is down (circuit breaker in rodi.llm.FallbackVisionClient).
+    vlm_fallback_provider: Literal["gemini", "openai"] | None = None
+    vlm_fallback_model: str | None = None
     llm_cache_dir: Path = Path("data/cache/llm")
     log_level: str = "INFO"
     use_mocks: bool = False  # RODI_USE_MOCKS=1 forces rodi/mocks.py everywhere (UI work, demos without keys)
