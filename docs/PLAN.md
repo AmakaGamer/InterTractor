@@ -79,13 +79,13 @@ Rule of thumb from RODI: *one level done well beats five half-done* — if a lev
 - [ ] M4: README sections — *A's done (run, `rodi.cli all`, L1/L2/L5 method + numbers, AI services table); B (L3) and C (API/app/report) placeholders marked in README*
 
 ## Workstream B — Tread depth (L3)
-**Status:** M0 done + M1 eval harness landed; awaiting first labelled tyre (coin edge-down in groove + gauge readings) · **Blockers:** gauge data
+**Status:** M0 + eval harness + image-quality gate (wired into the stub, surfaced via the CLI) + D-011 + README L3 section landed; awaiting close-up coin-in-groove photos + gauge readings · **Blockers:** gauge data
 - [x] M0: `rodi/tread` stub conforming to `TreadResult`; capture protocol v0 (what the receptionist shoots, references allowed)
 - [ ] M1: dataset — ≥20 tyres × inner/centre/outer gauge readings + 1–3 photos each, `data/own/tread/labels.csv`
-- [~] M1: baseline method + `eval/l3` — harness in `eval/l3_eval.py` (MAE, bias, %≤0.5/1.0 mm, worst 5) done; baseline waits on data
+- [~] M1: baseline method + `eval/l3` — harness in `eval/l3_eval.py` (MAE, bias, %≤0.5/1.0 mm, worst 5) done; baseline waits on data; plan in `.work/plans/l3_baseline.md`
 - [ ] M2: iterate to ≤0.5 mm on held-out; wire into CLI
-- [ ] M3: bad photos → explicit low-confidence/error, manual-entry fallback, tuning
-- [ ] M4: README L3 section + numbers for slides
+- [~] M3: bad photos → explicit flags via `rodi/tread/quality.py` (BLURRY/LOW_RES/GLARE/UNDER-/OVER-/OBJECT_NOT_FOUND), surfaced on `TreadResult` (D-011); manual-entry fallback = C's UI turf; tuning when close-up shots land
+- [~] M4: README L3 section landed; numbers for slides wait on data
 
 ## Workstream C — App & reports
 **Status:** M1 built: capture flow + review/edit (D-019), 130 Flutter + 317 API tests green; video verified on the real phone (720p, ~33 MB per 90 s); full timed run pending; next M2 (L4 report) · **Blockers:** none (0.5 mm manual tread uncertainty + tread photo order to agree with B)
