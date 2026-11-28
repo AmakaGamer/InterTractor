@@ -1,0 +1,10 @@
+{
+  "a_px": 120,
+  "b_px": 95,
+  "cx_px": 250,
+  "cy_px": 260,
+  "seed": 2,
+  "size_px": 500,
+  "theta_rad": -0.5,
+  "type": "coin_on_white"
+}
