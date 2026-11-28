@@ -59,7 +59,7 @@ Rule of thumb from RODI: *one level done well beats five half-done* — if a lev
 | Sync | L1 acc. | L2 acc. | L3 mean err (mm) | L5 recall high-conf / false pos. | Notes |
 |------|---------|---------|------------------|----------------------------------|-------|
 | H8 | | | | | |
-| H16 | | | | | |
+| H16 | 100% (40 held-out codes, `docs/experiments/l1.md`) | not measured (no photos yet) | | 0.73 / 10 of 27 detections (P 0.63, R 0.59, F1 0.61, held-out car F1 0.67) | A numbers 2026-11-28; L5 = E3a run on RODI's 5 videos, gpt-5.4-mini |
 | H21 | | | | | |
 
 ---
