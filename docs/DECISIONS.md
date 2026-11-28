@@ -227,3 +227,11 @@ Template:
   fixed 5 shots per tyre (too slow, guesses A/B's protocols).
 - **Impact:** B's tread protocol should define a fixed photo ORDER per tyre (the API renames files; order is kept).
   A: sidewall gets 1–3 photos per tyre. Not yet verified on the real phone (checklist `.work/ux/C-m1-phone-checklist.md`).
+
+## D-020 · L3 image-quality gate: thresholds and flag mapping
+- **When / who:** 2026-11-28 · B (originally recorded as D-011; renumbered on rebase because slot C had already taken D-011 for the HTTP API)
+- **Status:** active
+- **Decision:** every image entering the L3 pipeline passes through `rodi/tread/quality.py` before any algorithm runs. Thresholds (named constants with inline rationale): `MIN_SHORT_SIDE_PX=1200` (capture protocol §1), `BLURRY_LAPLACIAN_VAR=100.0` on the luminance channel, `UNDEREXPOSED_MEAN_LUMA=40.0`, `OVEREXPOSED_MEAN_LUMA=220.0`, `GLARE_CLIP_FRACTION=0.02` (fraction of pixels saturated to 255 in any channel), `MAX_SIDE_PX=4096` (downscale, don't reject). Decode is EXIF-aware (`PIL.ImageOps.exif_transpose`) with HEIC via `pillow-heif`. Corrupt bytes raise `InputQualityError` which `measure_tread` catches and converts to an `OBJECT_NOT_FOUND` flag tagged with the filename; everything else returns a `QualityReport` whose flags are copied into the `TreadResult`.
+- **Why:** gives the app one honest, reusable language for "re-shoot" prompts (every flag code is in `FlagCode`), decouples quality from any one measurer, and fails per-element instead of crashing the per-element CLI loop. Thresholds seeded from the capture protocol; tuned against the 4 real top-down overviews of tyre1 (sharpness 35–61, all flagged BLURRY as expected — overview distance is too far). Will be re-calibrated once close-up coin-in-groove shots exist.
+- **Alternatives:** inline quality checks inside each measurer (duplicated logic, no shared vocabulary for the app); reject at decode time (loses the per-flag diagnosis the receptionist needs).
+- **Impact:** C's capture UI can show live hints keyed on these exact `FlagCode` values (`blurry`, `glare`, `underexposed`, `overexposed`, `low_resolution`, `object_not_found`). Any future L3 measurer (coin-reference, VLM) reuses the same gate — no new decode or size logic.
