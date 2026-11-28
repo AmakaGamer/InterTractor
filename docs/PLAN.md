@@ -79,8 +79,8 @@ Rule of thumb from RODI: *one level done well beats five half-done* — if a lev
 - [ ] M4: README sections — *A's done (run, `rodi.cli all`, L1/L2/L5 method + numbers, AI services table); B (L3) and C (API/app/report) placeholders marked in README*
 
 ## Workstream B — Tread depth (L3)
-**Status:** not started · **Blockers:** —
-- [ ] M0: `rodi/tread` stub conforming to `TreadResult`; capture protocol v0 (what the receptionist shoots, references allowed)
+**Status:** M0 done on `b/m0-tread-stub` (stub + capture-protocol v0); ready for M1 dataset collection · **Blockers:** —
+- [x] M0: `rodi/tread` stub conforming to `TreadResult`; capture protocol v0 (what the receptionist shoots, references allowed)
 - [ ] M1: dataset — ≥20 tyres × inner/centre/outer gauge readings + 1–3 photos each, `data/own/tread/labels.csv`
 - [ ] M1: baseline method + `eval/l3` (mean abs error, full ≤0.5 mm, partial ≤1 mm), train/held-out split
 - [ ] M2: iterate to ≤0.5 mm on held-out; wire into CLI
