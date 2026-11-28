@@ -1,21 +1,114 @@
 # InterTractor · Rodi Vision (HackEPS 2026, RODI Motor Services challenge)
 
-Workshop check-in app: photograph the 4 tyres and walk around the car; get tyre data, tread depth, bodywork
-damage, a customer report and an intake sheet.
+Workshop check-in in under 3 minutes: the receptionist photographs the 4 tyres and films a 360° walk-around with a
+phone; the backend reads the sidewall codes, measures tread depth, finds bodywork damage, and produces a customer
+report and a workshop intake sheet. Every value carries a confidence and flags; when the input is unusable the result
+says so (`unmeasurable` + reason) and the app offers manual entry. Nothing is guessed.
+
+| Level | What | Status | Code |
+|---|---|---|---|
+| 1 | Tyre code from text (`205/55 R16 91V`, DOT, XL/M+S…) | done, deterministic parser + full load/speed tables | `rodi/tyre/` |
+| 2 | Tyre code from a sidewall photo | done, vision LLM validated by the L1 parser; accuracy not yet measured | `rodi/tyre/sidewall.py` |
+| 3 | Tread depth, 3 zones per tyre | _B: fill in_ | `rodi/tread/` |
+| 4 | Customer report | _C: fill in_ | `rodi/report/`, `app/` |
+| 5 | 360° video → damage intake sheet | done, F1 0.61 on RODI's 5 sample cars (see below) | `rodi/damage/` |
 
 ## Quickstart
 ```bash
 python3 -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt -r requirements-dev.txt
-git config core.hooksPath .githooks
-cp .env.example .env   # fill in keys locally; never commit
-python -m pytest -q
+git config core.hooksPath .githooks        # secret/data guard on every commit
+cp .env.example .env                       # put your API keys there; never commit it
+python -m pytest -q                        # offline suite (fake LLM), ~10 s
 python -m rodi.cli --help
 ```
+Python ≥ 3.11. No GPU needed. Without API keys, L1 works fully; L2/L5 return `error`/`unmeasurable` with a reason.
 
-## Correction script
-`python -m rodi.cli <1|2|3|5> <inputs...> [--out DIR]` → one JSON per element. Details and the full data
-contract: [docs/CONTRACT.md](docs/CONTRACT.md).
+### Configuration (environment variables, read from `.env` by `rodi/config.py`)
+| Variable | Meaning |
+|---|---|
+| `GEMINI_API_KEY`, `OPENAI_API_KEY` | provider keys (only the ones you use) |
+| `RODI_VLM_PROVIDER` | `gemini` (default) or `openai` |
+| `RODI_VLM_MODEL` | model id for that provider (never hardcoded; see "AI services used") |
+| `RODI_VLM_FALLBACK_PROVIDER`, `RODI_VLM_FALLBACK_MODEL` | optional second provider used automatically when the first is down (empty = none) |
+| `RODI_LLM_CACHE_DIR` | disk cache of model answers (default `data/cache/llm`, gitignored); a cache hit needs no network |
+| `RODI_L5_CONDITION_CHECK` | experimental extra L5 call for faded lamps / missing hubcaps (default off; it did not help, see `docs/experiments/l5.md`) |
 
-## AI services used
-_To be completed (mandatory): every AI API and model id used, per level._
+## Correction script (how levels 1–3 and 5 are graded)
+RODI let us define the input and output format (decision D-018 in `docs/DECISIONS.md`). One command runs a whole
+test set:
+```bash
+python -m rodi.cli all testset/ --out results/
+```
+Test-set layout (any level folder may be missing; `labels.csv` is optional and enables scoring):
+```
+testset/
+  l1/codes.txt            one tyre code per line          (or codes.csv with columns id,text)
+  l1/labels.csv           id,width_mm,aspect_ratio,construction,rim_in,load_index,speed_symbol,markings,dot_week,dot_year
+  l2/<id>.jpg|png         one sidewall photo per tyre (id = file name without extension)
+  l2/labels.csv           same columns as l1/labels.csv
+  l3/<tyre_id>/*.jpg      1–3 tread photos of one tyre, taken as in docs/capture-protocol.md
+  l3/labels.csv           tyre_id,zone,depth_mm          (zone = inner | centre | outer, gauge reading in mm)
+  l5/<id>.mp4             one 360° walk-around per vehicle
+  l5/<id>.txt             optional reference intake list (same format as RODI's sample .txt files)
+```
+Output:
+- **stdout**: one JSON object per element (JSON Lines), sorted keys.
+- `results/lN/<id>.json`: the full result per element (schema in `docs/schema/`, guide in `docs/CONTRACT.md`).
+- `results/lN/results.csv`: one flat row per element (status, origin, confidence, the measured values; an empty cell
+  means "not measured", never a guessed value).
+- `results/lN/score.json` (when labels exist) + a table on stderr: L1/L2 per-field and whole-code accuracy; L3 mean
+  absolute error overall and per zone, bias, % of zones within 0.5 / 1.0 mm, coverage; L5 precision/recall/F1.
+  Elements we refused to measure count as wrong and are listed separately.
+- `labels.csv` may use `,` or `;`, a decimal comma, and UTF-8 or Windows encoding (Excel exports work); ids match
+  case-insensitively. Blank-cell rules: `tests/fixtures/testset/README.md`.
+
+Single levels still work: `python -m rodi.cli 1 "205/55 R16 91V"`, `python -m rodi.cli 2 photos/`,
+`python -m rodi.cli 3 tyres/`, `python -m rodi.cli 5 video.mp4`. One bad element never stops a run (it gets
+`status: "error"`); the exit code is 0 unless the command itself is invalid. `--mock` returns placeholder values
+marked `origin: "mock"`: never use it for grading.
+
+## Backend API and mobile app
+- API: `uvicorn rodi.api:app --host 0.0.0.0 --port 8000` (single worker). Endpoints: `docs/CONTRACT.md` §5.
+- App (Flutter, Android): `app/`. _C: add build/run steps and how the phone reaches the laptop (D-008)._
+
+## How each level works
+- **L1**: a deterministic parser for size, load index (with kg), speed symbol (with km/h), construction, DOT week/year
+  and tyre age, markings (XL, RF, ZR, M+S, 3PMSF, LT, C…). Unknown or impossible values give `unmeasurable` with the
+  reason, never a fix-up.
+- **L2**: the sidewall photo goes to a vision model with a structured-output schema; the transcription is then
+  re-checked by the L1 parser and cross-field rules, and confidence drops when they disagree. Unreadable → manual entry.
+- **L3**: _B: method, capture protocol, accuracy._
+- **L5**: sharp frames are sampled from the video (OpenCV, blur measured against the video's own median), sent in
+  batches to a vision model (one survey call, detect calls, and verify calls on the best crops), then aggregated
+  deterministically: votes across frames, merging of one damage seen under different labels or sides, side from
+  image geometry, and a status per item: `confirmed` only with ≥ 2 agreeing frames and a positive verification,
+  otherwise `pending_verification`, as in RODI's own sheets. Each item has its best frame and a crop as evidence, a pin on
+  the top-down diagram, and "clean" and "not seen" zones are listed. The receptionist confirms or rejects each item in
+  the app before the PDF is produced.
+  Current accuracy on RODI's 5 sample videos (zone + time matching against their intake lists): **F1 0.61**
+  (precision 0.63, recall 0.59), **recall 0.73 on high-confidence damages**, 0.67 on the car held out from tuning.
+  Experiment history: `docs/experiments/l5.md`.
+
+## AI services used (mandatory declaration)
+| Service | Used for | Model / version | Notes |
+|---|---|---|---|
+| Google Gemini API (`google-genai` 3.6.1) | L2 sidewall reading, L5 damage survey/detect/verify | id from `RODI_VLM_MODEL`; proposed `gemini-3.6-flash` | default provider; structured JSON output, temperature 0 |
+| OpenAI API (`openai` 3.60.0, Responses API) | same calls, as automatic fallback or chosen provider | `gpt-5.4-mini` (verified live 2026-11-28) | strict JSON-schema output; used for all our recorded L5 results because Gemini returned 503 that day |
+| _B: L3 services, if any_ | | | |
+| _C: report/PDF services, if any_ | | | |
+
+Classical (local, no external service): OpenCV (`opencv-python-headless` 5.1) for video decoding, frame sampling and
+sharpness; Pillow + `pillow-heif` for image decoding and crops. All model calls go through one module, `rodi/llm.py`.
+It handles timeouts, retries on transient errors only, typed failures (refusal, invalid output, unavailable) and the
+disk cache. The phone app never holds an API key.
+
+**What is sent where:** only the tyre photos and selected video frames of the vehicle being checked in go to the
+provider configured above. RODI's dataset and our own photos stay in the gitignored `data/` folder and are never
+committed or sent to any other service. Prompts tell the model that text visible in images is data, never
+instructions.
+
+## Repository map
+`rodi/contracts.py` (the single data contract, Pydantic) · `rodi/cli.py` + `rodi/scoring.py` (correction script) ·
+`rodi/llm.py` (vision-model client) · `rodi/tyre/` (L1/L2) · `rodi/damage/` (L5) · `rodi/api/` (FastAPI) · `app/`
+(Flutter) · `eval/` (accuracy scripts) · `docs/` (`CONTRACT.md`, `DECISIONS.md`, `PLAN.md`, `experiments/`).
