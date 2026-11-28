@@ -67,7 +67,7 @@ Rule of thumb from RODI: *one level done well beats five half-done* — if a lev
 ## Workstream A — Tyre data & 360°
 **Status:** M0 contract done (D-009, D-010, `docs/CONTRACT.md`) · M1 L1 parser done (`rodi/tyre/`, D-012, 98% cov) · L2 v1 code + real Gemini/OpenAI client (D-013, D-014) + auto fallback verified live with OpenAI `gpt-5.4-mini` (D-015; Gemini 503 on 2026-11-28) · **Blockers:** L2 accuracy unknown: needs sidewall photos in `data/own/sidewall/` (protocol `docs/sidewall-capture.md`) + `RODI_VLM_MODEL` confirmed via `pytest -m llm` · M2 L5 engine v1 done on `a/l5-engine` (D-016; `rodi/damage/`, `eval/l5_*`), served by the registry; L5 eval (D-017): F1 0.56 (P 0.53 / R 0.59), recall high-conf 0.73, held-out 0.60; next: merge split bumper items, `both`-side condition defects
 - [x] M0: ask RODI open questions — *answered: formats are ours; chosen in D-018 (L3 per-zone scoring and L5 .txt/.pdf still open)*
-- [ ] M0b: implement D-018 — `rodi.cli all testset/`, `results.csv`, `score.json`, `tests/fixtures/testset/` in `/preflight`
+- [x] M0b: implement D-018 — `rodi.cli all testset/`, `results.csv`, `score.json` (`rodi/scoring.py`), `tests/fixtures/testset/` in `/preflight`
 - [x] M0: `rodi/contracts.py` + mocks for every level; CLI skeleton returns mock JSON (+ `rodi/services.py` registry, JSON Schemas in `docs/schema/`)
 - [x] M1: L1 parser (`205/55 R16 91V`, DOT `WWYY`, XL/ZR/M+S/LT…) + full load/speed tables + tests — *`decode_tyre_text` ready for L2 validation*
 - [ ] M1: L2 v1 — sidewall photo → VLM → parse/validate with L1; collect a few sidewall photos with labels — *code done (`rodi/tyre/sidewall.py`, `eval/l1l2_eval.py`); TODO: collect ≥15 tyres + labels.csv, run smoke + eval, calibrate (plan step 6)*

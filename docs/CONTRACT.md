@@ -109,7 +109,8 @@ python -m rodi.cli all testset/ --out results/
   -> results/lN/<id>.json, summary.json, results.csv (flat, empty = not measured), score.json (if labels)
 ```
 Unmeasurable/error elements count as wrong in `score.json` and are listed apart. Columns and metrics: D-018.
-*(A is implementing `all`, `results.csv` and scoring; until then run each level separately.)*
+`results.csv` has an `origin` column (`mock` rows are never real). Labels: `,` or `;`, decimal comma ok, ids
+matched case-insensitively without extension; blank-cell rules in `tests/fixtures/testset/README.md`. Code: `rodi/scoring.py`.
 
 ## 5. HTTP API v1 (built in `rodi/api/`, D-011; update this table when it changes)
 | Method | Path | Body → Response |
