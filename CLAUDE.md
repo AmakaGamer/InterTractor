@@ -84,12 +84,12 @@ Tie → lowest L3 error. Levels 1–3 auto-graded by **our correction script**; 
 - Agent workflow: `/task <goal>` (big work) · `/audit` (weak points) · `/preflight` (merge gate) · `/eval-l3`,
   `/eval-l5` · `/experiment` · `/handoff` · `/contract-change`
 
-## Open questions to ask RODI staff early (record answers in DECISIONS.md)
-- Exact input format and JSON output schema of the correction script for L1–L3 (field names, units, zone keys).
-- How the private test set is structured (one image per tyre? folders? naming?).
-- L3: are depths reported per zone or per tyre average? Which zone definitions?
-- Will tyre photos (sidewall / tread with gauge readings) be provided, or must we collect them all ourselves?
-- L5 grading: matched against the `.txt` list or the curated `.pdf`? Is Spanish output expected?
+## Open questions to RODI staff (answers go in DECISIONS.md)
+- **Answered (D-018):** input/output format, test-set structure and zone keys are **ours to define**. We publish a
+  canonical `testset/` layout (`l1/ l2/ l3/<tyre_id>/ l5/` + optional `labels.csv`) and one command
+  `python -m rodi.cli all testset/ --out results/` (JSON per element + `results.csv` + `score.json`).
+- Still open: L3 per zone or per-tyre average in their scoring (we output both; per zone is primary)? L5 graded
+  against the `.txt` list or the curated `.pdf`? Is Spanish output expected?
 
 ## Agents
 The main session orchestrates specialised subagents per `.claude/rules/agent-workflow.md` (always loaded).

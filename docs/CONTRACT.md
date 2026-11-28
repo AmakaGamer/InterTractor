@@ -100,6 +100,17 @@ stdout = JSON Lines (one element per line, sorted keys); `--out DIR` also writes
 invalid. Position (`FL/FR/RL/RR`) is inferred from the element id. When RODI tells us their JSON format, only
 `to_output()` in `rodi/cli.py` changes (adapter, D-004).
 
+### 4.1 Canonical test set and one-command grading (D-018)
+RODI left the format to us. Any D-010 layout still works; this is the one we document for graders:
+```
+testset/l1/codes.txt (+ labels.csv)   testset/l2/<id>.jpg (+ labels.csv)
+testset/l3/<tyre_id>/1-3 photos (+ labels.csv: tyre_id,zone,depth_mm)   testset/l5/<id>.mp4 (+ <id>.txt)
+python -m rodi.cli all testset/ --out results/
+  -> results/lN/<id>.json, summary.json, results.csv (flat, empty = not measured), score.json (if labels)
+```
+Unmeasurable/error elements count as wrong in `score.json` and are listed apart. Columns and metrics: D-018.
+*(A is implementing `all`, `results.csv` and scoring; until then run each level separately.)*
+
 ## 5. HTTP API v1 (built in `rodi/api/`, D-011; update this table when it changes)
 | Method | Path | Body → Response |
 |---|---|---|

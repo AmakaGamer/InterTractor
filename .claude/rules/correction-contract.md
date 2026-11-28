@@ -12,7 +12,8 @@ paths:
 - `rodi/contracts.py` (Pydantic) is the single interface. The CLI serialises from these models. If RODI's required
   JSON differs, write an **adapter in `rodi/cli.py`**; don't reshape the models (D-004). Any contract change needs
   a new `D-NNN` in `docs/DECISIONS.md` plus a heads-up to the team.
-- The official schema is not public yet: ask RODI staff and record the answer as a decision.
+- RODI gave us full freedom on formats: the I/O we chose is **D-018** (canonical `testset/` layout, `all` run,
+  `results.csv`, built-in scoring). D-010 input rules stay valid as a superset.
 
 ## Behaviour
 - One output JSON per element (L1: one per input string; L2: one per image; L3: one per tyre, with the grouping
@@ -21,7 +22,7 @@ paths:
   for an invalid invocation.
 - Deterministic: sorted keys, fixed rounding (mm → 1 decimal), timestamps only in `meta`.
 
-## Suggested element shape (until RODI's schema is known)
+## Element shape (simplified view; the real JSON is the contract model, D-009/D-018)
 ```json
 {
   "schema_version": "1.0", "level": 3, "element_id": "tyre_FL",
