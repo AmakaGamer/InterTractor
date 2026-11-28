@@ -91,7 +91,7 @@ Template:
 
 ## D-010 · Correction-script I/O and mock fallback while RODI staff are unavailable
 - **When / who:** Sat · A
-- **Status:** active (revisit when RODI answers the open questions)
+- **Status:** active, input rules confirmed and extended by D-018 (RODI: formats are ours to choose)
 - **Decision:** `python -m rodi.cli <1|2|3|5> <inputs...> [--out DIR] [--group file|dir|auto] [--kind] [--mock]`. L1: each argument is a code, a `.txt` gives one code per line. L2: one element per image. L3: one element per tyre, per folder searched recursively: `<tyre>_<1-3|a-c|inner|centre|outer>` files grouped by prefix, else a folder of ≤ 3 photos = one tyre, else one tyre per photo; nested ids join the path (`car1_FL`). L5: one per video. Output: JSON Lines on stdout + optional `DIR/<element_id>.json` and `summary.json`; the model JSON is the output format, with `to_output()` in `rodi/cli.py` as the only adapter point. `rodi/services.py` uses a real module function if it exists, else `rodi/mocks.py` (deterministic, `origin=mock`, ids containing `bad` → `unmeasurable`); a real module that fails to import yields `error` results, never mocks. The CLI emits mock values only with `--mock`; `RODI_USE_MOCKS=1` forces mocks for the API/UI. Runtime deps pinned in `requirements.txt`.
 - **Why:** RODI staff were not available to give the official schema/test-set format; these defaults accept every plausible layout (files, folders, prefixes) and keep the adapter in one function. The registry lets all three slots integrate from minute one.
 - **Alternatives:** wait for RODI (blocks everyone); a fixed input manifest format (would fail if their test set looks different).
@@ -162,3 +162,47 @@ Template:
 - **Why:** with the only reachable model (gpt-5.4-mini, D-015) the verify call rejected nearly every real damage; a missed damage is worse for the workshop than a pending one the receptionist rejects in one tap.
 - **Alternatives:** keep the veto with a higher threshold (still deletes real damage at 0.8–0.9); drop the verify call (loses the only path to `confirmed`).
 - **Impact:** **C:** expect more `pending_verification` items per car (~6 per car on the RODI videos, precision ~0.5), so the confirm/reject UI is essential and should be fast; very few items arrive `confirmed`. Cost ~16 VLM calls/video.
+
+## D-018 · Correction-script I/O is ours to define: canonical test-set layout, `all` run, flat CSV, built-in scoring
+- **When / who:** Sat 2026-11-28 · A (RODI staff answer: "full freedom on input/output format and test-set structure")
+- **Status:** active (answers the CLAUDE.md open questions on CLI I/O, test-set structure, zone keys)
+- **Decision:** we keep D-010 unchanged (every layout it accepts still works; `schema_version` stays `1.0`; the
+  per-element JSON is still the contract model, `to_output()` stays the identity) and add a **canonical layout**
+  that we hand RODI with the README, so they can grade in one command:
+  ```
+  testset/
+    l1/codes.txt            one code per line (id = codes_001…)   | or codes.csv: id,text
+    l1/labels.csv           id,width_mm,aspect_ratio,construction,rim_in,load_index,speed_symbol,dot_week,dot_year
+    l2/<id>.jpg|png          one sidewall photo per tyre (id = file stem)
+    l2/labels.csv           same columns as l1/labels.csv (+ optional raw)
+    l3/<tyre_id>/*.jpg      1–3 tread photos of ONE tyre, taken with B's docs/capture-protocol.md
+                            (names free; inner/centre/outer or 1/2/3 if the protocol assigns zones)
+    l3/labels.csv           tyre_id,zone,depth_mm   (zone ∈ inner|centre|outer, gauge mm, long format)
+    l5/<id>.mp4             one walk-around per vehicle
+    l5/<id>.txt             optional: RODI intake list in the dataset .txt format (eval/l5_gt.py parser)
+  ```
+  New CLI surface (A implements, additive only):
+  1. `python -m rodi.cli all testset/ --out results/` runs every `lN/` folder that exists → `results/lN/<id>.json`
+     + `results/lN/summary.json`; a missing or failing level never stops the others.
+  2. `results/lN/results.csv`: one flat row per element (`element_id,status,confidence,needs_verification,` +
+     level fields: L1/L2 the `labels.csv` columns; L3 `inner_mm,centre_mm,outer_mm,min_mm,category`; L5
+     `n_damages,n_confirmed`), mm with 1 decimal, empty cell = not measured (never a guessed value).
+  3. If `lN/labels.csv` (or L5 `.txt`) exists, `results/lN/score.json` + a printed table: L1/L2 per-field and
+     whole-code accuracy, L3 MAE overall/per zone, % zones ≤ 0.5 / ≤ 1.0 mm, bias; L5 precision/recall/F1
+     (eval/l5_eval.py matching). An element with `status` unmeasurable/error counts as wrong (honest, no
+     silent exclusion) and is listed separately so the jury sees we refused rather than guessed.
+  Zone keys are fixed: `inner | centre | outer` (inner = vehicle side). Units: mm, kg, km/h; ids are file stems.
+- **Why:** with the format ours, the score depends on graders running it without friction and reading it fast:
+  one command, a fixed folder they can fill with their photos, a CSV they can diff against a gauge sheet, and the
+  score computed the same way we compute ours (no divergence between our eval and theirs). Keeping D-010 as a
+  superset means no teammate code or data has to move.
+- **Alternatives:** a JSON manifest listing every file (more typing for graders, easy to get wrong); changing the
+  per-element JSON to a flat shape (breaks the API/app built on the models, loses confidence/flags); scoring only
+  in `eval/` scripts (graders would need to learn a second tool).
+- **Impact:** **B:** `measure_tread(photos)` receives the 1–3 photos of `l3/<tyre_id>/` in name order; if your
+  protocol assigns a zone per photo, name them `inner/centre/outer` and say so in `docs/capture-protocol.md`;
+  write `data/own/tread/labels.csv` so that `tyre_id,zone,depth_mm` can be exported as `l3/labels.csv` (your extra
+  columns are fine) — then `python -m rodi.cli all` gives you the L3 MAE with the grader's exact rules. **C:** no API
+  or schema change; the demo can show `results.csv`/`score.json`; the app's manual edits stay `origin=manual`, which
+  the CLI never produces. **A:** implement `all`, `results.csv`, scoring and a tiny `tests/fixtures/testset/` used
+  by `/preflight`; README "How RODI grades us" section.
