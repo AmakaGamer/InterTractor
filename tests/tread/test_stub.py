@@ -100,13 +100,14 @@ def _write_blurry_jpeg(path: Path, size: int = 1600) -> Path:
     return path
 
 
-def test_sharp_photo_keeps_standard_stub_reason(tmp_path: Path) -> None:
-    """A usable photo still returns UNMEASURABLE (no algorithm yet) with the 'not implemented' reason."""
+def test_sharp_photo_without_coin_is_reference_not_found(tmp_path: Path) -> None:
+    """A usable photo with no coin visible: UNMEASURABLE + REFERENCE_NOT_FOUND."""
     path = _write_sharp_jpeg(tmp_path / "sharp.jpg")
     result = measure_tread([path], element_id="tyre_FL")
     assert result.status == Status.UNMEASURABLE
-    assert result.reason is not None and "not implemented" in result.reason
-    assert result.flags == []
+    assert result.reason is not None and "reference not found" in result.reason
+    codes = {f.code for f in result.flags}
+    assert FlagCode.REFERENCE_NOT_FOUND in codes
 
 
 def test_blurry_photo_surfaces_blurry_flag(tmp_path: Path) -> None:
@@ -118,7 +119,7 @@ def test_blurry_photo_surfaces_blurry_flag(tmp_path: Path) -> None:
 
 
 def test_all_photos_unusable_changes_reason(tmp_path: Path) -> None:
-    """When every image fails the gate the reason distinguishes it from the stub default."""
+    """When every image fails the gate the reason tells the receptionist to re-shoot."""
     paths = [_write_blurry_jpeg(tmp_path / f"b{i}.jpg") for i in range(2)]
     result = measure_tread(paths, element_id="tyre_FL")
     assert result.status == Status.UNMEASURABLE
@@ -136,11 +137,12 @@ def test_corrupt_bytes_become_object_not_found_flag(tmp_path: Path) -> None:
 
 
 def test_mixed_batch_keeps_one_usable_photo(tmp_path: Path) -> None:
-    """One usable photo is enough to keep the 'not implemented' reason, but gate flags still appear."""
+    """One usable photo keeps the pipeline running on the real-pipeline path; gate flags still surface."""
     sharp = _write_sharp_jpeg(tmp_path / "sharp.jpg")
     blurry = _write_blurry_jpeg(tmp_path / "blurry.jpg")
     result = measure_tread([sharp, blurry], element_id="tyre_FL")
-    assert result.reason is not None and "not implemented" in result.reason
+    # Usable image goes through the real pipeline (no coin -> reference_not_found), not "no usable photos".
+    assert result.reason is not None and "no usable photos" not in result.reason
     assert FlagCode.BLURRY in {f.code for f in result.flags}
 
 
