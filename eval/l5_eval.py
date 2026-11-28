@@ -53,6 +53,7 @@ from rodi.contracts import (  # noqa: E402
     WalkaroundResult,
 )
 from rodi.damage.zones import damage_family, parts_compatible, sides_compatible  # noqa: E402
+from rodi.errors import ExternalServiceError  # noqa: E402
 
 logger = logging.getLogger("l5_eval")
 
@@ -80,8 +81,12 @@ class EvalInputError(ValueError):
     """Bad input to the eval (missing ground truth, unreadable prediction, unknown car)."""
 
 
-class CacheMissError(RuntimeError):
-    """Raised in ``--cache-only`` mode when the LLM disk cache has no entry (the network is never called)."""
+class CacheMissError(ExternalServiceError):
+    """Raised in ``--cache-only`` mode when the LLM disk cache has no entry (the network is never called).
+
+    An ``ExternalServiceError`` (not ``ProviderUnavailableError``) so ``FallbackVisionClient`` tries the cached
+    fallback provider and the engine degrades like it does on a real failed call.
+    """
 
 
 # ------------------------------------------------------------------------------------------ data model
@@ -401,23 +406,44 @@ def score_pred_dir(
 def cache_only_mode() -> Iterator[Counter[str]]:
     """Make every real-provider cache miss raise ``CacheMissError`` instead of calling the network.
 
-    Patches ``CachedVisionClient._call_validated`` (reached only after a cache miss) for the duration of the
-    block; ``rodi/llm.py`` is untouched. Yields a counter of misses (key ``misses``).
+    Patches, for the duration of the block (``rodi/llm.py`` is untouched, everything restored in ``finally``):
+    ``CachedVisionClient._call_validated`` (reached only after a cache miss) raises; the fallback client's
+    circuit breaker is disabled so replay does not depend on call order; ``FallbackVisionClient.generate_structured``
+    is wrapped to count calls where both providers missed. Yields a counter: ``misses`` (any provider cache miss,
+    including ones the fallback then answered), ``unanswered`` (every provider failed; only counted when a
+    fallback client was used, see ``fallback_client_calls``).
     """
-    from rodi.llm import CachedVisionClient
+    from rodi.llm import CachedVisionClient, FallbackVisionClient
 
-    original = CachedVisionClient._call_validated
+    original_call = CachedVisionClient._call_validated
+    original_record = FallbackVisionClient._record_primary_failure
+    original_generate = FallbackVisionClient.generate_structured
     stats: Counter[str] = Counter()
 
     def refuse(*_args: Any, **_kwargs: Any) -> Any:
         stats["misses"] += 1
         raise CacheMissError("LLM cache miss in --cache-only mode")
 
+    def no_breaker(*_args: Any, **_kwargs: Any) -> None:
+        return None
+
+    def counting_generate(self: Any, *args: Any, **kwargs: Any) -> Any:
+        stats["fallback_client_calls"] += 1
+        try:
+            return original_generate(self, *args, **kwargs)
+        except ExternalServiceError:
+            stats["unanswered"] += 1
+            raise
+
     CachedVisionClient._call_validated = refuse  # type: ignore[method-assign]
+    FallbackVisionClient._record_primary_failure = no_breaker  # type: ignore[method-assign]
+    FallbackVisionClient.generate_structured = counting_generate  # type: ignore[method-assign]
     try:
         yield stats
     finally:
-        CachedVisionClient._call_validated = original  # type: ignore[method-assign]
+        CachedVisionClient._call_validated = original_call  # type: ignore[method-assign]
+        FallbackVisionClient._record_primary_failure = original_record  # type: ignore[method-assign]
+        FallbackVisionClient.generate_structured = original_generate  # type: ignore[method-assign]
 
 
 def use_fake_provider() -> None:
@@ -593,7 +619,13 @@ def main(argv: Sequence[str] | None = None, *, analyse: Callable[..., Walkaround
                 failed = run_engine(gt, cars, args.dataset_dir, pred_dir, analyse)
             print(f"ran {len(cars)} videos -> {pred_dir} ({len(failed)} failed)")
             if args.cache_only:
-                print(f"cache misses: {cache_stats['misses']}")
+                # without a fallback client every miss is unanswered (nobody else to ask)
+                unanswered = (
+                    cache_stats["unanswered"]
+                    if cache_stats["fallback_client_calls"]
+                    else cache_stats["misses"]
+                )
+                print(f"cache misses: {cache_stats['misses']} (unanswered by any provider: {unanswered})")
         if pred_dir is None:
             raise EvalInputError("give --pred-dir DIR (saved results) or --run")
         scores, missing = score_pred_dir(gt, cars, pred_dir)
