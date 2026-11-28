@@ -11,6 +11,7 @@ Never raises: every failure becomes a typed ``error``/``unmeasurable`` result wi
 
 from __future__ import annotations
 
+import functools
 import hashlib
 import logging
 import time
@@ -64,6 +65,7 @@ class _ImageOutcome:
     reasons: list[str] = field(default_factory=list)
     service_failed: bool = False  # transport/provider error (not just an invalid answer)
     model_failed: bool = False  # any call of this image ended in LLM_FAILED/LLM_REFUSED
+    models: list[str] = field(default_factory=list)  # model id that answered each successful call
 
 
 def _short(exc: BaseException) -> str:
@@ -125,6 +127,9 @@ def _call(
         out.reasons.append(f"{out.name}: model call failed ({_short(exc)})")
         out.model_failed = out.service_failed = True
         return None
+    out.models.append(
+        client.model_id
+    )  # after the call: with provider fallback the answering model may change
     return decode_read(read, reference_date=reference_date)
 
 
@@ -186,14 +191,24 @@ def _usable(out: _ImageOutcome) -> bool:
 
 
 def _meta(
-    client_model: str | None, outcomes: Sequence[_ImageOutcome], started: float, reference_date: date | None
+    outcomes: Sequence[_ImageOutcome],
+    started: float,
+    reference_date: date | None,
+    primary_model: str | None = None,
 ) -> Meta:
+    """``model`` is the last model that answered a read of THIS tyre (None if none did)."""
     extra: dict[str, str | int | float | bool | None] = {"llm_calls": sum(o.calls for o in outcomes)}
+    answered = [m for o in outcomes for m in o.models]
+    models = sorted(set(answered))
+    if primary_model is not None and any(m != primary_model for m in answered):
+        extra["fallback_used"] = True  # path record: some read came from the fallback provider
+    if len(models) > 1:
+        extra["models"] = ",".join(models)  # provider fallback switched model during this tyre
     if reference_date is not None:
         extra["reference_date"] = reference_date.isoformat()
     return Meta(
         method=METHOD,
-        model=client_model,
+        model=answered[-1] if answered else None,
         prompt_version=PROMPT_VERSION,
         input_sha256=[o.prepared.sha256 for o in outcomes if o.prepared is not None],
         elapsed_s=round(time.monotonic() - started, 3),
@@ -250,6 +265,16 @@ def _read_all(outcomes: Sequence[_ImageOutcome], llm: VisionLLM, reference_date:
             _read_image(llm, prompt, o.prepared, o, reference_date, seen)
 
 
+@functools.lru_cache(maxsize=1)
+def default_client() -> VisionLLM:
+    """One process-wide client, so the fallback circuit breaker and cache state persist across tyres.
+
+    Failures are not cached (``lru_cache`` does not store exceptions): a missing key is retried on the next tyre.
+    Tests call ``default_client.cache_clear()``.
+    """
+    return get_llm_client()
+
+
 def _no_client(
     exc: Exception, outcomes: Sequence[_ImageOutcome], started: float, reference_date: date | None,
     element_id: str, position: TyrePosition | None, names: Sequence[str],
@@ -258,7 +283,7 @@ def _no_client(
     flag = Flag(code=FlagCode.LLM_FAILED, message="vision model not available")
     return _failed(
         Status.ERROR, f"vision model not available ({_short(exc)})", [flag],
-        _meta(None, outcomes, started, reference_date), element_id, position, names,
+        _meta(outcomes, started, reference_date), element_id, position, names,
     )  # fmt: skip
 
 
@@ -276,17 +301,17 @@ def read_sidewall(
     try:
         outcomes = [_prepare(Path(p)) for p in images]
         if not outcomes:
-            meta = _meta(None, [], started, reference_date)
+            meta = _meta([], started, reference_date)
             return _failed(Status.UNMEASURABLE, "no image given", [], meta, element_id, position, [])
-        model_id: str | None = None
+        primary_model: str | None = None
         if any(_usable(o) for o in outcomes):
             try:
-                llm = client if client is not None else get_llm_client()
-                model_id = llm.model_id
+                llm = client if client is not None else default_client()
             except Exception as exc:
                 return _no_client(exc, outcomes, started, reference_date, element_id, position, names)
             _read_all(outcomes, llm, reference_date)
-        meta = _meta(model_id, outcomes, started, reference_date)
+            primary_model = getattr(llm, "primary_model_id", None)  # only fallback clients expose it
+        meta = _meta(outcomes, started, reference_date, primary_model)
         return _assemble(outcomes, element_id=element_id, position=position, meta=meta)
     except Exception as exc:
         logger.exception("read_sidewall failed for %s", element_id)
