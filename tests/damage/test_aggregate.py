@@ -20,6 +20,7 @@ from rodi.contracts import (
 )
 from rodi.damage.aggregate import (
     MAX_EVIDENCE,
+    NEVER_CLEAN_PARTS,
     Candidate,
     CandidateSource,
     Decision,
@@ -200,16 +201,36 @@ def test_family_merges_scratch_and_scuff_but_not_chip() -> None:
 
 def test_clean_and_unseen_zones() -> None:
     vis: dict[tuple[CarPart, Side | None], list[tuple[float, float]]] = {
-        (CarPart.BONNET, None): [(1.0, 0.9), (2.0, 0.8)],
-        (CarPart.ROOF, None): [(1.0, 0.9), (2.0, 0.1)],  # only one sharp frame
+        (CarPart.TAILGATE, None): [(1.0, 0.9), (2.0, 0.8)],
+        (CarPart.WINDSCREEN, None): [(1.0, 0.9), (2.0, 0.1)],  # only one sharp frame
         (CarPart.FRONT_BUMPER, Side.LEFT): [(1.0, 0.9), (2.0, 0.9)],
     }
     cl = cluster([cand(1.0, part=CarPart.FRONT_BUMPER, side=Side.LEFT)])
     clean, unseen = clean_and_unseen_zones(vis, cl)
-    assert CarZone(part=CarPart.BONNET) in clean
-    assert CarZone(part=CarPart.ROOF) in unseen
+    assert CarZone(part=CarPart.TAILGATE) in clean
+    assert CarZone(part=CarPart.WINDSCREEN) in unseen
     assert CarZone(part=CarPart.FRONT_BUMPER, side=Side.LEFT) not in clean + unseen
     assert not [z for z in clean if z in unseen]
+
+
+def test_top_surfaces_are_never_claimed_clean_however_well_seen() -> None:
+    """E4c: bonnet/roof are seen at a grazing angle; a damage-free read there is not evidence of "no damage"."""
+    sharp = [(float(t), 0.95) for t in range(20)]
+    vis: dict[tuple[CarPart, Side | None], list[tuple[float, float]]] = {
+        (CarPart.BONNET, None): sharp,
+        (CarPart.ROOF, None): sharp,
+        (CarPart.TAILGATE, None): sharp,
+    }
+    clean, unseen = clean_and_unseen_zones(vis, [])
+    assert CarZone(part=CarPart.BONNET) in unseen and CarZone(part=CarPart.ROOF) in unseen
+    assert not [z for z in clean if z.part in NEVER_CLEAN_PARTS]
+    assert CarZone(part=CarPart.TAILGATE) in clean
+
+
+def test_a_damage_on_the_bonnet_still_keeps_it_out_of_both_lists() -> None:
+    vis: dict[tuple[CarPart, Side | None], list[tuple[float, float]]] = {(CarPart.BONNET, None): [(1.0, 0.9)]}
+    clean, unseen = clean_and_unseen_zones(vis, cluster([cand(1.0, part=CarPart.BONNET, side=None)]))
+    assert CarZone(part=CarPart.BONNET) not in clean + unseen
 
 
 def test_numbering_by_diagram_and_stable_ids_by_time_and_determinism() -> None:
