@@ -1,0 +1,175 @@
+{
+  "$defs": {
+    "Meta": {
+      "additionalProperties": false,
+      "description": "Traceability. The only place where wall-clock timestamps may appear (keeps outputs diffable).",
+      "properties": {
+        "created_at": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Created At"
+        },
+        "elapsed_s": {
+          "anyOf": [
+            {
+              "minimum": 0.0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Elapsed S"
+        },
+        "extra": {
+          "additionalProperties": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "integer"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "title": "Extra",
+          "type": "object"
+        },
+        "input_sha256": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Input Sha256",
+          "type": "array"
+        },
+        "method": {
+          "description": "Which path produced the value, e.g. \"l1_parser\", \"vlm_sidewall\", \"mock\".",
+          "title": "Method",
+          "type": "string"
+        },
+        "model": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Model id when an AI model was used.",
+          "title": "Model"
+        },
+        "prompt_version": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Prompt Version"
+        }
+      },
+      "required": [
+        "method"
+      ],
+      "title": "Meta",
+      "type": "object"
+    },
+    "Status": {
+      "enum": [
+        "ok",
+        "low_confidence",
+        "unmeasurable",
+        "error"
+      ],
+      "title": "Status",
+      "type": "string"
+    }
+  },
+  "additionalProperties": false,
+  "description": "Written by the correction script next to the per-element JSONs.",
+  "properties": {
+    "by_status": {
+      "additionalProperties": {
+        "type": "integer"
+      },
+      "propertyNames": {
+        "$ref": "#/$defs/Status"
+      },
+      "title": "By Status",
+      "type": "object"
+    },
+    "elapsed_s": {
+      "anyOf": [
+        {
+          "minimum": 0.0,
+          "type": "number"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Elapsed S"
+    },
+    "element_ids": {
+      "items": {
+        "type": "string"
+      },
+      "title": "Element Ids",
+      "type": "array"
+    },
+    "level": {
+      "enum": [
+        1,
+        2,
+        3,
+        5
+      ],
+      "title": "Level",
+      "type": "integer"
+    },
+    "meta": {
+      "$ref": "#/$defs/Meta"
+    },
+    "n_elements": {
+      "minimum": 0,
+      "title": "N Elements",
+      "type": "integer"
+    },
+    "schema_version": {
+      "default": "1.0",
+      "title": "Schema Version",
+      "type": "string"
+    }
+  },
+  "required": [
+    "level",
+    "n_elements",
+    "meta"
+  ],
+  "title": "RunSummary",
+  "type": "object"
+}
