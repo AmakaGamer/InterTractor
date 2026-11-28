@@ -65,7 +65,7 @@ Rule of thumb from RODI: *one level done well beats five half-done* — if a lev
 ---
 
 ## Workstream A — Tyre data & 360°
-**Status:** M0 contract done (D-009, D-010, `docs/CONTRACT.md`) · M1 L1 parser done (`rodi/tyre/`, D-012, 98% cov) · L2 v1 code + real Gemini/OpenAI client (D-013, D-014) + auto fallback verified live with OpenAI `gpt-5.4-mini` (D-015; Gemini 503 on 2026-11-28) · **Blockers:** L2 accuracy unknown: needs sidewall photos in `data/own/sidewall/` (protocol `docs/sidewall-capture.md`) + `RODI_VLM_MODEL` confirmed via `pytest -m llm` · M2 L5 engine v1 done on `a/l5-engine` (D-016; `rodi/damage/`, `eval/l5_*`), served by the registry; L5 eval: F1 0.61 (P 0.63 / R 0.59), recall high-conf 0.73, held-out 0.67 after E3a split-item merge (`docs/experiments/l5.md`); next: E3b condition-defect call (`both`-side headlights/mirrors, hubcap)
+**Status:** M0 contract done (D-009, D-010, `docs/CONTRACT.md`) · M1 L1 parser done (`rodi/tyre/`, D-012, 98% cov) · L2 v1 code + real Gemini/OpenAI client (D-013, D-014) + auto fallback verified live with OpenAI `gpt-5.4-mini` (D-015; Gemini 503 on 2026-11-28) · **Blockers:** L2 accuracy unknown: needs sidewall photos in `data/own/sidewall/` (protocol `docs/sidewall-capture.md`) + `RODI_VLM_MODEL` confirmed via `pytest -m llm` · M2 L5 engine v1 done on `a/l5-engine` (D-016; `rodi/damage/`, `eval/l5_*`), served by the registry; L5 eval: F1 0.61 (P 0.63 / R 0.59), recall high-conf 0.73, held-out 0.67 after E3a split-item merge (`docs/experiments/l5.md`); E3b condition call rejected (flag off, gpt-5.4-mini sees no defects); M3 L5 robustness done
 - [x] M0: ask RODI open questions — *answered: formats are ours; chosen in D-018 (L3 per-zone scoring and L5 .txt/.pdf still open)*
 - [x] M0b: implement D-018 — `rodi.cli all testset/`, `results.csv`, `score.json` (`rodi/scoring.py`), `tests/fixtures/testset/` in `/preflight`
 - [x] M0: `rodi/contracts.py` + mocks for every level; CLI skeleton returns mock JSON (+ `rodi/services.py` registry, JSON Schemas in `docs/schema/`)
@@ -75,8 +75,8 @@ Rule of thumb from RODI: *one level done well beats five half-done* — if a lev
 - [x] M2: L5 VLM detection → structured JSON (survey + detect batches + verify; side from geometry) — *`vlm_schema.py`, `prompts/`, `orientation.py`*
 - [x] M2: L5 cross-frame voting + dedupe by zone; best frame + crop as evidence — *`aggregate.py`, `evidence.py`, `walkaround.py`*
 - [x] M2: `eval/l5` — match (zone, timestamp) against `data/dataset/*.txt` — *baseline + E1/E2 logged in `docs/experiments/l5.md`*
-- [ ] M3: robustness; stretch: check-in vs check-out diff
-- [ ] M4: README sections
+- [ ] M3: robustness; stretch: check-in vs check-out diff — *L5 done: 78 adversarial tests (`tests/damage/test_walkaround_robustness.py`), fixed no-car → never clean/confirmed, CLI missing path → error row; L2 robustness waits for photos; diff not started*
+- [ ] M4: README sections — *A's done (run, `rodi.cli all`, L1/L2/L5 method + numbers, AI services table); B (L3) and C (API/app/report) placeholders marked in README*
 
 ## Workstream B — Tread depth (L3)
 **Status:** not started · **Blockers:** —
