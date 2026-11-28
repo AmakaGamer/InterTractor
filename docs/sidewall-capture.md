@@ -43,5 +43,9 @@ Columns: `file,tyre_id,split,shot,size_text,vehicle_class,width_mm,aspect_ratio,
 - `split` in `dev|held`, assigned **per tyre** (about 2/3 dev, 1/3 held), never per photo. Use `held` once, at the end.
   A tyre that appears in both splits is rejected by the harness.
 
+After labelling, compare read strategies on the dev split, e.g.
+`python eval/l1l2_eval.py --labels data/own/sidewall/labels.csv --split dev --variant overview_tiles --out docs/experiments/l2.md`
+(variants: `baseline`, `overview`, `overview_tiles`, `no_tiebreak`, `verify_always`).
+
 Check before running anything: `python eval/l1l2_eval.py --labels data/own/sidewall/labels.csv --dry-run`
 (validates columns/values, lists missing files, makes no model calls).

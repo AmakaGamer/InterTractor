@@ -32,6 +32,7 @@ Python ≥ 3.11. No GPU needed. Without API keys, L1 works fully; L2/L5 return `
 | `RODI_VLM_MODEL` | model id for that provider (never hardcoded; see "AI services used") |
 | `RODI_VLM_FALLBACK_PROVIDER`, `RODI_VLM_FALLBACK_MODEL` | optional second provider used automatically when the first is down (empty = none) |
 | `RODI_LLM_CACHE_DIR` | disk cache of model answers (default `data/cache/llm`, gitignored); a cache hit needs no network |
+| `RODI_L2_READ_STRATEGY` | L2 reads per photo: `baseline` (default: overview+tiles, CLAHE re-read, tie-break), `overview`, `overview_tiles`, `no_tiebreak`, `verify_always`; compared by `eval/l1l2_eval.py --variant` |
 | `RODI_L5_CONDITION_CHECK` | experimental extra L5 call for faded lamps / missing hubcaps (default off; it did not help, see `docs/experiments/l5.md`) |
 
 ## Correction script (how levels 1–3 and 5 are graded)

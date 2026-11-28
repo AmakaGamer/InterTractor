@@ -552,7 +552,12 @@ def _build_parser() -> argparse.ArgumentParser:
     p.add_argument(
         "--group", choices=("file", "dir"), default="file", help="one reader call per photo or per tyre"
     )
-    p.add_argument("--variant", default="baseline")
+    p.add_argument(
+        "--variant",
+        default="baseline",
+        choices=("baseline", "overview", "overview_tiles", "no_tiebreak", "verify_always"),
+        help="L2 read strategy (rodi.tyre.sidewall.STRATEGIES); also the label of the logged row",
+    )
     p.add_argument(
         "--dry-run", action="store_true", help="validate the CSV and list missing files; no model calls"
     )
@@ -585,10 +590,17 @@ def _make_runner(args: argparse.Namespace, reader: SidewallReader | None) -> Run
             return parse_tyre_code(s.text or "", element_id=s.element_id, reference_date=args.reference_date)
 
         return run_l1
-    read = reader or _default_reader()
+    if reader is not None:  # injected (tests): the variant is only a label
+
+        def run_injected(s: Sample) -> TyreCodeResult:
+            return reader(list(s.images), element_id=s.element_id)
+
+        return run_injected
+    _default_reader()  # refuses to run when read_sidewall is still mocked
+    from rodi.tyre.sidewall import read_sidewall
 
     def run_l2(s: Sample) -> TyreCodeResult:
-        return read(list(s.images), element_id=s.element_id)
+        return read_sidewall(list(s.images), element_id=s.element_id, strategy=args.variant)
 
     return run_l2
 
