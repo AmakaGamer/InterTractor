@@ -3,6 +3,30 @@
 > Source: `.claude/HackEPS 2026 - Repte RODI - Presentació v2.pdf` (slides in Catalan). This file is the distilled spec.
 > Team/repo name: InterTractor. Prize: €1,000 per team.
 
+## How we work (read first — every agent, every session)
+Three people work in parallel, each with their own Claude. To stay aligned:
+1. **Before doing anything, read `docs/PLAN.md` and `docs/DECISIONS.md`.** PLAN = milestones, who owns which paths,
+   task checklists, scores. DECISIONS = choices already made (don't re-litigate them; supersede with a new entry).
+2. **Know your slot.** If the user hasn't said whether they are **A** (tyre data L1/L2 + contracts/CLI + L5 engine),
+   **B** (tread depth L3) or **C** (FastAPI + Flutter app, L4 report, L5 UI/PDF, demo), ask once, then work only on
+   that slot's tasks and paths (ownership table in PLAN.md). Need something in another owner's path? Tell the user
+   so they can coordinate; don't edit it.
+3. **Build against `rodi/contracts.py`.** It is the only interface between modules. Never change it silently: a
+   contract change needs a DECISIONS entry and a heads-up to the team. Use the mocks until the real module lands.
+4. **Keep the docs current as you go:**
+   - Finished/blocked a task → tick it / update the Status + Blockers line **in your own workstream section** of PLAN.md.
+   - Made a choice that affects others or is hard to undo (library, model, data format, protocol, schema) →
+     **append** a `D-NNN` entry to DECISIONS.md (next number, template at its top). Never edit old entries.
+   - At sync checkpoints (H8, H16, H21) fill your numbers in the Scores table.
+5. **Git:** work on `a/…`, `b/…` or `c/…` branches; merge to `main` often; `main` must always run. Shared files
+   (`rodi/contracts.py`, `CLAUDE.md`, `requirements.txt`, `docs/`) go in small separate commits. Never commit
+   `data/`, `.env` or API keys (keys live in `.env`: `GEMINI_API_KEY`, `OPENAI_API_KEY`).
+6. **Scope discipline:** a level done well beats five half-done. If stuck, fall back to manual input and move on;
+   note it in your PLAN section.
+
+Stack (D-001/D-002): Python package `rodi/` + FastAPI, Flutter app in `app/`, Gemini/OpenAI vision (local models as
+fallback). Correction script: `python -m rodi.cli <level> <images...>` → JSON per element.
+
 ## The problem in one line
 A mobile app for a car workshop's **check-in**: the receptionist (no training, **< 3 min per vehicle**) photographs the
 4 tyres + does a 360° walk-around; the app reads tyre sidewall data, measures tread depth, detects bodywork damage,
@@ -127,10 +151,6 @@ diagram. Evaluation against these 5 txts can be done by matching (zone, timestam
 - Will tyre photos (sidewall / tread with gauge readings) be provided, or must we collect them all ourselves?
 - L5 grading: is it matched against the `.txt` list or the curated `.pdf`? Is Spanish output expected?
 
-## Suggested priorities
-1. L1 parser + lookup tables (cheap, 100 pts, reused by L2 and L4).
-2. Correction-script skeleton with the JSON contract, so every level plugs into it.
-3. L3 tread depth + capture protocol + our own gauge-labelled dataset (300 pts and the tie-breaker).
-4. L2 sidewall OCR (vision LLM likely the fastest path).
-5. Mobile web flow (capture 4 tyres → results) + L4 report.
-6. L5 damage detection on 360° video, then check-in/check-out diff.
+## Priorities and milestones
+See `docs/PLAN.md` (milestones M0–M4, owners, checklists). Answers from RODI to the questions above get recorded
+in `docs/DECISIONS.md`.

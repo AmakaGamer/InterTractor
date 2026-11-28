@@ -1,0 +1,105 @@
+# PLAN — Rodi Vision (team of 3, ~24h)
+
+> Living document. **Read before you start working; update your own section when a task changes state.**
+> Spec lives in `CLAUDE.md`. Choices live in `docs/DECISIONS.md`.
+> H0 = hackathon start (Saturday). Write real clock times next to the H-marks once known.
+
+## Who is who
+| Slot | Person | Focus |
+|------|--------|-------|
+| A | _claim me_ | Tyre data (L1, L2) + contracts/CLI, then 360° damage engine (L5) |
+| B | _claim me_ | Tread depth (L3) — the tie-breaker, full focus |
+| C | _claim me_ | FastAPI + Flutter app, customer report (L4), intake sheet UI/PDF (L5), demo |
+
+## Ownership (one owner per path → no merge conflicts)
+| Path | Owner | Notes |
+|------|-------|-------|
+| `rodi/contracts.py` | A (shared) | **The interface.** Change only with a DECISIONS entry + tell the team |
+| `rodi/cli.py` | A | Correction script: `python -m rodi.cli <level> <images...>` → JSON per element |
+| `rodi/tyre/` | A | L1 parser, load/speed tables, L2 sidewall OCR |
+| `rodi/damage/` | A | L5 engine: frames → detections → aggregated damage list |
+| `rodi/tread/` | B | L3 depth estimation + capture protocol |
+| `rodi/api.py` | C | FastAPI endpoints; calls tyre/tread/damage via contracts |
+| `rodi/report/` | C | L4 customer report + L5 intake sheet (HTML → PDF) |
+| `app/` | C | Flutter app |
+| `eval/l3_*` · `eval/l5_*` · `eval/l1l2_*` | B · A · A | Scorers on our labelled data / `data/dataset/*.txt` |
+| `tests/` | each owner for their module | |
+| `data/own/tread/`, `data/own/sidewall/` | B, A | Gitignored; share via team drive. Labels in `labels.csv` |
+| `CLAUDE.md`, `requirements.txt`, `docs/` | shared | Small separate commits, announce in chat |
+
+## Repo layout (created in M0)
+```
+rodi/            python package (deps in root requirements.txt)
+  contracts.py   pydantic models: TyreSpec, TreadResult, DamageItem, Inspection, ...
+  cli.py         correction script entry point
+  tyre/  tread/  damage/  report/  api.py
+tests/  eval/
+app/             Flutter project
+data/            gitignored: dataset/ (RODI), own/ (our photos + labels)
+docs/PLAN.md  docs/DECISIONS.md
+```
+
+## Milestones
+✅ = sync checkpoint: everyone merges to `main`, runs end-to-end, updates the Scores table.
+
+| When | Milestone | A | B | C |
+|------|-----------|---|---|---|
+| H0–H1.5 | **M0 Foundations (together)** | Ask RODI the open questions (CLI JSON schema, test-set format, L5 grading). Write `contracts.py` + mock impls + CLI skeleton | `rodi/tread` stub; capture protocol v0 | FastAPI stub on mocks; Flutter project calling `/health` from the phone |
+| H1.5–H8 | **M1 Core levels** | L1 parser + full tables + tests; L2 v1 (vision LLM → validated by L1 parser) | Collect ≥20 tyres × 3 zones (photos + gauge) — **everyone helps 30 min at H1.5**; baseline algorithm + `eval/l3` | API endpoints on mocks; Flutter 4-tyre capture → upload → results screen |
+| ✅ H8 | **Sync 1** | L1/L2 real behind the API; photo → JSON works from the phone | | |
+| H8–H16 | **M2 Accuracy + 360°** | L5 engine: frame sampling, blur filter, tiling, VLM per frame, cross-frame vote, dedupe; `eval/l5` vs the 5 txts | Iterate L3 to ≤0.5 mm mean error on a held-out split; plug into CLI | L4 report (traffic lights, axle recommendation, tyre age); L5 intake sheet UI (top-down pins, confirm/reject per item) + PDF in RODI format |
+| ✅ H16 | **Sync 2 — feature freeze for L1–L3 CLI** | Full CLI run on our held-out data; record scores below | | |
+| H16–H21 | **M3 Robustness & polish** | L2/L5 robustness; stretch: check-in vs check-out diff | Bad-photo handling, manual-entry fallback, tie-break tuning | Guided capture hints, <3 min receptionist timing test, UI polish |
+| H21–H24 | **M4 Ship (together)** | README: how to run + every service/API used | README L3 section, numbers for slides | Backup demo video/screenshots, slides; 2 full demo rehearsals |
+
+Sleep: rotate in pairs during M2/M3; never all three asleep before Sync 2.
+Rule of thumb from RODI: *one level done well beats five half-done* — if a level is stuck, enter data manually and move on.
+
+## Scores (update at each sync)
+| Sync | L1 acc. | L2 acc. | L3 mean err (mm) | L5 recall high-conf / false pos. | Notes |
+|------|---------|---------|------------------|----------------------------------|-------|
+| H8 | | | | | |
+| H16 | | | | | |
+| H21 | | | | | |
+
+---
+
+## Workstream A — Tyre data & 360°
+**Status:** not started · **Blockers:** —
+- [ ] M0: ask RODI open questions (see CLAUDE.md), record answers in DECISIONS
+- [ ] M0: `rodi/contracts.py` + mocks for every level; CLI skeleton returns mock JSON
+- [ ] M1: L1 parser (`205/55 R16 91V`, DOT `WWYY`, XL/ZR/M+S/LT…) + full load/speed tables + tests
+- [ ] M1: L2 v1 — sidewall photo → VLM → parse/validate with L1; collect a few sidewall photos with labels
+- [ ] M2: L5 frame sampling + blur filter + tiling
+- [ ] M2: L5 VLM detection per frame → structured JSON (zone, type, bbox, confidence, timestamp)
+- [ ] M2: L5 cross-frame voting + dedupe by zone; best frame + crop as evidence
+- [ ] M2: `eval/l5` — match (zone, timestamp) against `data/dataset/*.txt`
+- [ ] M3: robustness; stretch: check-in vs check-out diff
+- [ ] M4: README sections
+
+## Workstream B — Tread depth (L3)
+**Status:** not started · **Blockers:** —
+- [ ] M0: `rodi/tread` stub conforming to `TreadResult`; capture protocol v0 (what the receptionist shoots, references allowed)
+- [ ] M1: dataset — ≥20 tyres × inner/centre/outer gauge readings + 1–3 photos each, `data/own/tread/labels.csv`
+- [ ] M1: baseline method + `eval/l3` (mean abs error, full ≤0.5 mm, partial ≤1 mm), train/held-out split
+- [ ] M2: iterate to ≤0.5 mm on held-out; wire into CLI
+- [ ] M3: bad photos → explicit low-confidence/error, manual-entry fallback, tuning
+- [ ] M4: README L3 section + numbers for slides
+
+## Workstream C — App & reports
+**Status:** not started · **Blockers:** —
+- [ ] M0: FastAPI stub (`/health`, endpoints on mocks); Flutter project reaching the API from a phone
+- [ ] M1: Flutter flow: vehicle → 4 tyres (sidewall + tread photos per protocol) → upload → results
+- [ ] M2: L4 customer report (per-tyre depth + traffic light, axle recommendation, tyre size/age)
+- [ ] M2: L5 intake sheet: 360° video capture/upload, top-down car with numbered pins, confirm/reject per item, PDF like RODI's
+- [ ] M3: guided capture hints, timing test (<3 min), polish
+- [ ] M4: backup demo video/screenshots, slides, rehearsals
+
+---
+
+## Git rules
+- Branch per person: `a/<topic>`, `b/<topic>`, `c/<topic>`. Merge to `main` often; **`main` must always run**.
+- Don't edit another owner's paths without asking them.
+- Shared files (`rodi/contracts.py`, `CLAUDE.md`, `requirements.txt`, `docs/`) → small separate commits, announced.
+- In `PLAN.md` edit only your own workstream section + your column of a sync row. `DECISIONS.md` is append-only.
+- Never commit `data/`, `.env` or keys. Keys go in `.env` (gitignored) and are read from env vars.
