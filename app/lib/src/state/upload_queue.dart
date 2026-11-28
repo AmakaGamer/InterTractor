@@ -235,7 +235,8 @@ class UploadQueue extends ChangeNotifier {
   Future<bool> remove(String itemId) async {
     final item = _find(itemId);
     if (item == null ||
-        (item.state != UploadState.waiting && item.state != UploadState.failed)) {
+        (item.state != UploadState.waiting &&
+            item.state != UploadState.failed)) {
       return false;
     }
     _items.remove(item);

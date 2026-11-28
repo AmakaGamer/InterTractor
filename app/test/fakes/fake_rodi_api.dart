@@ -235,4 +235,31 @@ class FakeRodiApi implements RodiApi {
             ))
         .copyWith(review: review, reviewNote: note);
   }
+
+  /// Reports returned by [getReport] per language; null entry = 404-like failure via [failNext].
+  final Map<ReportLang, ReportView> reports = {};
+  ReportPdf pdf = ReportPdf(
+    filename: 'informe-insp-1.pdf',
+    bytes: [0x25, 0x50, 0x44, 0x46, 0x2D, 0x31],
+  );
+
+  @override
+  Future<ReportView> getReport(String inspectionId, ReportLang lang) async {
+    await _enter('getReport ${lang.wire}');
+    final report = reports[lang];
+    if (report == null) {
+      throw const ApiException(
+        'Sin informe',
+        code: 'not_found',
+        statusCode: 404,
+      );
+    }
+    return report;
+  }
+
+  @override
+  Future<ReportPdf> getReportPdf(String inspectionId, ReportLang lang) async {
+    await _enter('getReportPdf ${lang.wire}');
+    return pdf;
+  }
 }

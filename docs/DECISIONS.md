@@ -252,3 +252,27 @@ Template:
 - **Alternatives:** more sharp frames per clean zone (contradiction rate flat, claims 73 → 25); also excluding lamps/mirrors/wheels (27 of 28 withdrawn claims were right).
 - **Impact:** **C:** "Sin daños apreciables en: …" never lists capó/techo; they appear among the not-verifiable zones. The check-in/out diff (D-021) therefore hedges any new bonnet/roof damage.
 
+## D-023 · L4 customer report: backend-rendered PDF/HTML/JSON, es+ca, honest wording
+- **When / who:** Sun, M2 · C
+- **Status:** active
+- **Decision:** `rodi/report/` builds the report on the server: `recommend.py` (pure; per axle the worst tyre
+  decides with the contracts.py thresholds, replace in pairs, missing/doubtful/mock → `needs_verification`; computed
+  on the fly, not stored), `viewmodel.py` (all customer text localised es/ca from `strings.py`; slide terms
+  Ilegal/Cambiar/Planificar/Correcto · Il·legal/Canviar/Planificar/Correcte), `pdf.py` (fpdf2, one A4 page, DejaVu
+  Sans embedded from `rodi/report/assets/fonts/` with its licence), `html.py`, `layout.py` (reusable for the L5 sheet:
+  badges, table, legend, top-down car diagram). Routes: `GET /inspections/{id}/report|report.pdf|report.json?lang=es|ca`
+  (no-store, CSP on HTML, PDF named `informe-<id8>.pdf`, never the plate). Honesty rules: colour + shape + word;
+  certainty in words (manual → "Introducido a mano"; auto ≥ 0.8 "Medido", ≥ 0.5 "Estimado", else/needs_verification
+  "Por verificar"; bands are C constants B may recalibrate); an axle with an unmeasured tyre is never "Correcto";
+  a doubtful illegal reading is worded "puede estar por debajo del mínimo legal"; doubtful sidewall data and age are
+  marked "por verificar"; age ≥ 6 years is advice, not a legal rule; mock data → red "DATOS DE PRUEBA" banner +
+  watermark. Header workshop name/logo/footer from `RODI_API_REPORT_*` (default "Tu taller"). Dates in Europe/Madrid
+  (zoneinfo, fallback EU DST rule when tzdata is missing). The app shows a native preview from `report.json` (no
+  re-translation in Dart) and shares the PDF with `share_plus` (temp copy cleared on the next share / new check-in).
+- **Why:** one tested engine for app, laptop demo and the L5 sheet; the jury values clarity and honesty for a
+  non-expert customer; no GTK/system installs on Windows.
+- **Alternatives:** PDF built on the phone with Flutter `pdf` (logic duplicated in Dart); WeasyPrint (needs GTK);
+  showing the PDF in-app (needs a viewer, tiny on a phone).
+- **Impact:** new deps `fpdf2` (runtime), `pdfplumber` (dev), `share_plus` (Flutter). B: confirm the confidence
+  bands when L3 is calibrated. A: L2 `low_confidence` sidewall values show as "por verificar" in the report.
+

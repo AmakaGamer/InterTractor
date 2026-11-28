@@ -1,0 +1,112 @@
+{
+ "lang": "es",
+ "title": "Informe de neumáticos",
+ "workshop_name": "Taller Demo",
+ "date_label": "Fecha",
+ "date_text": "28/11/2026",
+ "plate_label": "Matrícula",
+ "plate": "1234ABC",
+ "is_mock": false,
+ "mock_banner": null,
+ "recommendation_title": "Recomendación",
+ "axles": [
+  {
+   "axle": "front",
+   "title": "Eje delantero",
+   "state": "ok",
+   "state_label": "Correcto",
+   "headline": "Eje delantero: Correcto",
+   "sentences": [
+    "Todo correcto en este eje"
+   ],
+   "positions": [],
+   "needs_verification": false
+  },
+  {
+   "axle": "rear",
+   "title": "Eje trasero",
+   "state": "change",
+   "state_label": "Cambiar",
+   "headline": "Eje trasero: Cambiar",
+   "sentences": [
+    "Cambie las dos ruedas del eje",
+    "Se cambian por parejas para que el coche frene y agarre igual",
+    "Por verificar en el taller antes de decidir"
+   ],
+   "positions": [
+    "RL",
+    "RR"
+   ],
+   "needs_verification": true
+  }
+ ],
+ "tyres_title": "Rueda",
+ "tyre_columns": [
+  "Rueda",
+  "Profundidad",
+  "Estado",
+  "Fiabilidad",
+  "Medida",
+  "Edad"
+ ],
+ "tyres": [
+  {
+   "position": "FL",
+   "position_label": "Delantera izquierda",
+   "depth_text": "4,8 mm",
+   "state": "ok",
+   "state_label": "Correcto",
+   "reliability_label": "Medido",
+   "needs_verification": false,
+   "size_text": "205/55 R16 91V · carga máx. 615 kg · hasta 240 km/h",
+   "age_text": "Edad no disponible",
+   "unmeasured_text": null
+  },
+  {
+   "position": "FR",
+   "position_label": "Delantera derecha",
+   "depth_text": "4,5 mm",
+   "state": "ok",
+   "state_label": "Correcto",
+   "reliability_label": "Medido",
+   "needs_verification": false,
+   "size_text": "205/55 R16 91V · carga máx. 615 kg · hasta 240 km/h",
+   "age_text": "Edad no disponible",
+   "unmeasured_text": null
+  },
+  {
+   "position": "RL",
+   "position_label": "Trasera izquierda",
+   "depth_text": "2,7 mm",
+   "state": "change",
+   "state_label": "Cambiar",
+   "reliability_label": "Medido",
+   "needs_verification": false,
+   "size_text": "205/55 R16 91V · carga máx. 615 kg · hasta 240 km/h",
+   "age_text": "Edad no disponible",
+   "unmeasured_text": null
+  },
+  {
+   "position": "RR",
+   "position_label": "Trasera derecha",
+   "depth_text": "2,9 mm",
+   "state": "change",
+   "state_label": "Cambiar",
+   "reliability_label": "Por verificar",
+   "needs_verification": true,
+   "size_text": "205/55 R16 91V · carga máx. 615 kg · hasta 240 km/h",
+   "age_text": "Edad no disponible",
+   "unmeasured_text": null
+  }
+ ],
+ "notes": [],
+ "legend_title": "Qué significa cada color",
+ "legend": [
+  "Correcto: 4,0 mm o más",
+  "Planificar: entre 3,0 y 4,0 mm",
+  "Cambiar: entre 1,6 y 3,0 mm",
+  "Ilegal: menos de 1,6 mm (mínimo legal)",
+  "Medido: lectura clara. Estimado: lectura aproximada. Por verificar: confírmelo en el taller."
+ ],
+ "footer": "Informe orientativo; la decisión final la toma el taller tras revisar el vehículo."
+}

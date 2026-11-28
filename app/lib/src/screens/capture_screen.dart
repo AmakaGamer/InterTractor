@@ -54,7 +54,9 @@ class _CaptureScreenState extends State<CaptureScreen> {
     if (widget.controller.isRecording) {
       ScaffoldMessenger.of(context)
         ..hideCurrentSnackBar()
-        ..showSnackBar(const SnackBar(content: Text(Strings.stopRecordingFirst)));
+        ..showSnackBar(
+          const SnackBar(content: Text(Strings.stopRecordingFirst)),
+        );
       return;
     }
     final leave = await showDialog<bool>(

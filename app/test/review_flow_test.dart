@@ -5,12 +5,14 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:rodi_vision/main.dart';
 import 'package:rodi_vision/src/api/api_client.dart';
 import 'package:rodi_vision/src/models/models.dart';
+import 'package:rodi_vision/src/report/sharer.dart';
 import 'package:rodi_vision/src/state/inspection_controller.dart';
 import 'package:rodi_vision/src/state/upload_queue.dart';
 
 import 'fakes/fake_capture_service.dart';
 import 'fakes/fake_queue_store.dart';
 import 'fakes/fake_rodi_api.dart';
+import 'fakes/report_fixtures.dart';
 
 const _fast = Duration(milliseconds: 10);
 
@@ -131,6 +133,7 @@ void main() {
   Future<void> runToReview(
     WidgetTester t, {
     void Function()? afterVehicle,
+    PdfCleaner? clearStaged,
   }) async {
     holdJobs();
     t.view.physicalSize = const Size(800, 6000);
@@ -139,6 +142,7 @@ void main() {
     await t.pumpWidget(
       RodiVisionApp(
         apiFactory: (_) => api,
+        clearStaged: clearStaged ?? () async {},
         // Built inside the test body: queue futures must live in the fake-async zone.
         controllerFactory: (a) async => InspectionController(
           api: a,
@@ -281,13 +285,75 @@ void main() {
       expect(find.text('Rechazado'), findsOneWidget);
       expect(find.text('1 por verificar'), findsOneWidget);
 
+      api.reports[ReportLang.es] = reportFixture(ReportLang.es);
       await t.tap(find.byKey(const Key('finalize')));
+      await pumpFor(t, 1000);
+      expect(
+        find.text('Informe para el cliente'),
+        findsOneWidget,
+        reason: 'the customer report opens first',
+      );
+      expect(find.text('Eje trasero: Cambiar'), findsOneWidget);
+      await t.tap(find.byKey(const Key('newInspection')));
       await pumpFor(t, 1000);
       expect(
         find.text('Saltar datos'),
         findsOneWidget,
         reason: 'back to a fresh vehicle screen',
       );
+      await teardown(t);
+    },
+  );
+
+  testWidgets(
+    'report back to review keeps the in-progress prompt; Finalizar reopens the report; '
+    'Nueva inspección clears staged PDFs',
+    (t) async {
+      var cleared = 0;
+      await runToReview(t, clearStaged: () async => cleared++);
+      await finish(t, _results());
+      api.reports[ReportLang.es] = reportFixture(ReportLang.es);
+
+      await t.tap(find.byKey(const Key('finalize')));
+      await pumpFor(t, 1000);
+      expect(find.text('Informe para el cliente'), findsOneWidget);
+
+      // Android back button: report -> review, state intact.
+      await t.binding.handlePopRoute();
+      await pumpFor(t, 500);
+      expect(find.text('Informe para el cliente'), findsNothing);
+      expect(find.byKey(const Key('finalize')), findsOneWidget);
+      expect(find.byKey(const Key('tyre-FL')), findsOneWidget);
+      expect(cleared, 0, reason: 'back is not a new inspection');
+
+      // Finalizar again reopens the report.
+      await t.tap(find.byKey(const Key('finalize')));
+      await pumpFor(t, 1000);
+      expect(find.text('Informe para el cliente'), findsOneWidget);
+      await t.binding.handlePopRoute();
+      await pumpFor(t, 500);
+
+      // Review -> back to the vehicle screen -> start a new car: must still ask.
+      await t.binding.handlePopRoute();
+      await pumpFor(t, 500);
+      if (find.byKey(const Key('leave-exit')).evaluate().isNotEmpty) {
+        await t.tap(find.byKey(const Key('leave-exit')));
+        await pumpFor(t, 500);
+      }
+      await t.tap(find.widgetWithText(FilledButton, 'Saltar datos'));
+      await pumpFor(t, 500);
+      expect(find.text('Ya hay una inspección en curso'), findsOneWidget);
+      await t.tap(find.text('Continuar inspección'));
+      await pumpFor(t, 500);
+
+      // Finalizar, then Nueva inspección: clears the share folder.
+      expect(find.byKey(const Key('finalize')), findsOneWidget);
+      await t.tap(find.byKey(const Key('finalize')));
+      await pumpFor(t, 1000);
+      await t.tap(find.byKey(const Key('newInspection')));
+      await pumpFor(t, 1000);
+      expect(cleared, 1);
+      expect(find.text('Saltar datos'), findsOneWidget);
       await teardown(t);
     },
   );
