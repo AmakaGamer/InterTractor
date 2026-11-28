@@ -27,7 +27,6 @@ from rodi.contracts import (
     TreadZone,
     TyrePosition,
     ZoneDepth,
-    updated,
 )
 from rodi.errors import InputQualityError
 from rodi.tread.coin import detect_coins
@@ -260,14 +259,23 @@ def measure_tread(
 
     # --- empty input ---
     if not image_list:
-        result = TreadResult.failed(
+        empty_zones = [
+            _unmeasurable_zone(z, FlagCode.OBJECT_NOT_FOUND, "no images provided") for z in _ZONES_ALL
+        ]
+        return TreadResult(
             element_id=element_id,
-            status=Status.UNMEASURABLE,
-            reason="no images provided",
-            method=_METHOD,
+            level=3,
             position=position,
+            status=Status.UNMEASURABLE,
+            confidence=0.0,
+            needs_verification=True,
+            flags=[f for z in empty_zones for f in z.flags],
+            reason="no images provided",
+            origin=Origin.AUTO,
+            meta=Meta(method=_METHOD),
+            zones=empty_zones,
+            source_files=[],
         )
-        return updated(result, origin=Origin.AUTO, source_files=[])
 
     # --- quality gate pass ---
     flags_per_image: list[list[Flag]] = []
@@ -351,15 +359,20 @@ def measure_tread(
             reason = "reference not found in any image"
         else:
             reason = "no zone could be measured"
-        result = TreadResult.failed(
+        return TreadResult(
             element_id=element_id,
-            status=Status.UNMEASURABLE,
-            reason=reason,
-            method=_METHOD,
-            flags=all_flags,
+            level=3,
             position=position,
+            status=Status.UNMEASURABLE,
+            confidence=0.0,
+            needs_verification=True,
+            flags=all_flags,
+            reason=reason,
+            origin=Origin.AUTO,
+            meta=Meta(method=_METHOD),
+            zones=final_zones,
+            source_files=source_files,
         )
-        return updated(result, origin=Origin.AUTO, source_files=source_files)
 
     # At least one zone is measured — build a full TreadResult.
     # needs_verification: required when any zone is not OK or any zone is near threshold.

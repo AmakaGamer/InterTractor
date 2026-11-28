@@ -79,12 +79,12 @@ Rule of thumb from RODI: *one level done well beats five half-done* — if a lev
 - [ ] M4: README sections — *A's done (run, `rodi.cli all`, L1/L2/L5 method + numbers, AI services table); B (L3) and C (API/app/report) placeholders marked in README*
 
 ## Workstream B — Tread depth (L3)
-**Status:** M0 + eval harness + image-quality gate (wired into the stub, surfaced via the CLI) + D-011 + README L3 section landed; awaiting close-up coin-in-groove photos + gauge readings · **Blockers:** gauge data
+**Status:** M0 + eval harness + quality gate + D-020 (ex-D-011, renumbered on rebase) + README L3 section + **baseline pipeline stages 1–7 landed** (coin-reference method, synthetic-fixture tested, 107 tread tests pass). Awaiting close-up coin-in-groove photos + gauge readings to calibrate and run eval · **Blockers:** gauge data
 - [x] M0: `rodi/tread` stub conforming to `TreadResult`; capture protocol v0 (what the receptionist shoots, references allowed)
 - [ ] M1: dataset — ≥20 tyres × inner/centre/outer gauge readings + 1–3 photos each, `data/own/tread/labels.csv`
-- [~] M1: baseline method + `eval/l3` — harness in `eval/l3_eval.py` (MAE, bias, %≤0.5/1.0 mm, worst 5) done; baseline waits on data; plan in `.work/plans/l3_baseline.md`
-- [ ] M2: iterate to ≤0.5 mm on held-out; wire into CLI
-- [~] M3: bad photos → explicit flags via `rodi/tread/quality.py` (BLURRY/LOW_RES/GLARE/UNDER-/OVER-/OBJECT_NOT_FOUND), surfaced on `TreadResult` (D-011); manual-entry fallback = C's UI turf; tuning when close-up shots land
+- [x] M1: baseline method — stages 1 (preprocess), 2 (coin), 3 (grooves), 4 (zones), 5 (scale), 6 (depth), 7 (aggregator) wired in `rodi/tread/measure.py`; eval harness `eval/l3_eval.py` ready (MAE/bias/%≤0.5·1.0/worst 5). Plan: `.work/plans/l3_baseline.md`.
+- [ ] M2: LOTO calibration + iterate to ≤0.5 mm on held-out; wire into CLI end-to-end (currently served via `rodi/services.py`)
+- [~] M3: bad photos → explicit flags via `rodi/tread/quality.py` (BLURRY/LOW_RES/GLARE/UNDER-/OVER-/OBJECT_NOT_FOUND), surfaced on `TreadResult` (D-020); UNMEASURABLE reasons differentiate "no usable photos" vs "reference not found" vs "no zone could be measured"; manual-entry fallback = C's UI turf; tuning when close-up shots land
 - [~] M4: README L3 section landed; numbers for slides wait on data
 
 ## Workstream C — App & reports
