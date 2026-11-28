@@ -383,6 +383,102 @@ def test_cache_only_mode_refuses_a_cache_miss_without_calling_the_provider(tmp_p
     assert CachedVisionClient._call_validated.__name__ == "_call_validated"  # patch restored
 
 
+def _cached_clients(tmp_path: Path):  # type: ignore[no-untyped-def]
+    """Two real CachedVisionClient subclasses (own cache dirs); provider calls are recorded, never networked."""
+    from pydantic import BaseModel
+
+    from rodi.llm import CachedVisionClient, ImageInput, RawResult
+
+    class Out(BaseModel):
+        x: int
+
+    calls: list[str] = []
+
+    def make(name: str):  # type: ignore[no-untyped-def]
+        class Client(CachedVisionClient):
+            provider_name = name  # type: ignore[assignment]
+
+            def _call_provider(self, *, prompt, images, json_schema):  # type: ignore[no-untyped-def]
+                calls.append(name)
+                return RawResult(text='{"x": 7}')
+
+            def _is_transient(self, exc: BaseException) -> bool:
+                return False
+
+        return Client(model="m", cache_dir=tmp_path / name)
+
+    image = ImageInput(data=b"\xff\xd8abc", mime_type="image/jpeg")
+    return make("primary"), make("fallback"), Out, image, calls
+
+
+def _ask(client, out, image, prompt):  # type: ignore[no-untyped-def]
+    return client.generate_structured(prompt=prompt, images=[image], schema=out, prompt_version="v1")
+
+
+def test_cache_only_primary_miss_is_answered_by_the_cached_fallback(tmp_path: Path) -> None:
+    from rodi.llm import FallbackVisionClient
+
+    primary, fallback, out, image, calls = _cached_clients(tmp_path)
+    _ask(fallback, out, image, "p")  # warm the fallback cache (stands in for a recorded run)
+    calls.clear()
+    client = FallbackVisionClient(primary, fallback)
+    with ev.cache_only_mode() as stats:
+        assert _ask(client, out, image, "p").x == 7
+    assert calls == []  # the network stub was never reached
+    assert stats["misses"] == 1 and stats["unanswered"] == 0
+
+
+def test_cache_only_replay_is_order_independent(tmp_path: Path) -> None:
+    from rodi.llm import FallbackVisionClient
+
+    primary, fallback, out, image, calls = _cached_clients(tmp_path)
+    _ask(primary, out, image, "a")
+    _ask(primary, out, image, "c")
+    _ask(fallback, out, image, "b")
+    calls.clear()
+    client = FallbackVisionClient(primary, fallback)
+    with ev.cache_only_mode() as stats:
+        for prompt in ("a", "b", "c"):  # primary hit, primary miss -> fallback, primary hit again
+            assert _ask(client, out, image, prompt).x == 7
+            expected = "fallback" if prompt == "b" else "primary"
+            assert client.model_id == "m" and client._answerer() is (
+                fallback if expected == "fallback" else primary
+            )
+    assert calls == [] and stats["misses"] == 1  # breaker never tripped: call 3 still used the primary
+
+
+def test_cache_only_both_miss_is_a_typed_service_error_and_patches_are_restored(tmp_path: Path) -> None:
+    from rodi.errors import ExternalServiceError
+    from rodi.llm import CachedVisionClient, FallbackVisionClient
+
+    primary, fallback, out, image, calls = _cached_clients(tmp_path)
+    client = FallbackVisionClient(primary, fallback)
+    orig = (
+        CachedVisionClient._call_validated,
+        FallbackVisionClient._record_primary_failure,
+        FallbackVisionClient.generate_structured,
+    )
+    with ev.cache_only_mode() as stats, pytest.raises(ExternalServiceError):
+        _ask(client, out, image, "zzz")
+    assert issubclass(ev.CacheMissError, ExternalServiceError)
+    assert not issubclass(ev.CacheMissError, RuntimeError)
+    assert stats["unanswered"] == 1 and calls == []
+    assert orig == (
+        CachedVisionClient._call_validated,
+        FallbackVisionClient._record_primary_failure,
+        FallbackVisionClient.generate_structured,
+    )
+
+
+def test_cache_only_patches_restored_after_exception() -> None:
+    from rodi.llm import FallbackVisionClient
+
+    before = FallbackVisionClient.generate_structured
+    with pytest.raises(RuntimeError), ev.cache_only_mode():
+        raise RuntimeError("boom")
+    assert FallbackVisionClient.generate_structured is before
+
+
 # ------------------------------------------------------------------------------------------ real data
 
 
