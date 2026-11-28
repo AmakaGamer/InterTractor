@@ -93,7 +93,7 @@ marked `origin: "mock"`: never use it for grading.
 ## AI services used (mandatory declaration)
 | Service | Used for | Model / version | Notes |
 |---|---|---|---|
-| Google Gemini API (`google-genai` 3.6.1) | L2 sidewall reading, L5 damage survey/detect/verify | id from `RODI_VLM_MODEL`; proposed `gemini-3.6-flash` | default provider; structured JSON output, temperature 0 |
+| Google Gemini API (`google-genai` 3.6.1) | L2 sidewall reading, L5 damage survey/detect/verify | `gemini-3.6-flash` via `RODI_VLM_MODEL` (verified live 2026-11-28, D-020) | default provider; structured JSON output, temperature 0; can hit 429 rate limits, then the OpenAI fallback answers |
 | OpenAI API (`openai` 3.60.0, Responses API) | same calls, as automatic fallback or chosen provider | `gpt-5.4-mini` (verified live 2026-11-28) | strict JSON-schema output; used for all our recorded L5 results because Gemini returned 503 that day |
 | _B: L3 services, if any_ | | | |
 | _C: report/PDF services, if any_ | | | |

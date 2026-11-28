@@ -125,7 +125,7 @@ Template:
 
 ## D-013 · Vision-model client (`rodi/llm.py`)
 - **When / who:** Sat · A
-- **Status:** active (model id pending human smoke test)
+- **Status:** active (model id confirmed in D-020)
 - **Decision:** One provider-neutral `VisionLLM.generate_structured` (sync v1) with `CachedVisionClient` base; adapters in private `rodi/_llm_gemini.py` (google-genai 3.6.1) and `rodi/_llm_openai.py` (openai 3.60.0, Responses API strict json_schema), SDKs imported lazily only there. Model id only from `RODI_VLM_MODEL` (proposed `gemini-3.6-flash`, unverified until `python -m pytest -m llm -q` passes; then record the final id here/README). Disk cache in `data/cache/llm/` keyed by provider, model, prompt version, prompt-text hash, schema, params, image hashes; atomic writes; corrupt entries ignored. Timeout 60 s; our single retry layer (≤ 3 attempts, backoff) on transient errors only (SDK retries off). Errors: `ProviderRefusalError` (safety/refusal) and `LLMOutputInvalidError` (schema-invalid after one corrective retry), both `ExternalServiceError`; messages carry class/status only. Gemini: temperature 0, sanitised JSON schema; OpenAI: no `temperature` (reasoning models reject it), range keywords stripped for strict mode (Pydantic re-validates).
 - **Why:** one place for keys, cost, caching and failure mapping; reproducible demo runs via cache.
 - **Alternatives:** provider SDK calls inside each module (duplicated error/secret handling); async now (not needed until L5).
@@ -227,3 +227,11 @@ Template:
   fixed 5 shots per tyre (too slow, guesses A/B's protocols).
 - **Impact:** B's tread protocol should define a fixed photo ORDER per tyre (the API renames files; order is kept).
   A: sidewall gets 1–3 photos per tyre. Not yet verified on the real phone (checklist `.work/ux/C-m1-phone-checklist.md`).
+
+## D-020 · Vision model ids confirmed live: Gemini `gemini-3.6-flash` primary, OpenAI `gpt-5.4-mini` fallback
+- **When / who:** Sat 21:20 · A
+- **Status:** active
+- **Decision:** `RODI_VLM_MODEL=gemini-3.6-flash` (primary, D-013) and `RODI_VLM_FALLBACK_PROVIDER=openai` / `RODI_VLM_FALLBACK_MODEL=gpt-5.4-mini` (D-015) are the final ids. Verified 2026-11-28: `python -m pytest -m llm -q` 4/4 passed (both providers, synthetic text read + real `SidewallRead` strict schema + cache hit). A follow-up L2 CLI run got HTTP 429 (rate limit) from Gemini on 3 attempts; the fallback answered correctly (`205/55 R16 91V XL`, DOT 34/2023, `meta.extra.fallback_used=true`). The fallback must stay configured for the graded run and the demo.
+- **Why:** closes the pending model-id item of D-013; Gemini is reachable but rate-limited at times, so availability depends on D-015.
+- **Alternatives:** switch primary to OpenAI now (not compared on real photos yet: decide on `eval/l1l2_eval.py` accuracy, D-015).
+- **Impact:** **All:** keep both keys and the fallback vars in `.env` on the demo laptop; pre-warm the LLM cache with the demo inputs. **C:** results may show `meta.model=gpt-5.4-mini` even with Gemini as primary; that is expected.
