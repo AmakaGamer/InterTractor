@@ -89,6 +89,12 @@ marked `origin: "mock"`: never use it for grading.
   Current accuracy on RODI's 5 sample videos (zone + time matching against their intake lists): **F1 0.61**
   (precision 0.63, recall 0.59), **recall 0.73 on high-confidence damages**, 0.67 on the car held out from tuning.
   Experiment history: `docs/experiments/l5.md`.
+  **Extra: check-in vs check-out.** `python -m rodi.cli diff checkin.json checkout.json` (two L5 result JSONs)
+  prints a `WalkaroundDiff`: matched damages, new ones, ones no longer seen. Matching is by zone (same or
+  adjacent panel, compatible side) and damage kind, choosing the assignment with the most matches, since a wrong
+  "new damage" claim is the costly error. A new damage in a zone that check-in did not see clean is listed but
+  marked as not verifiable, and so is an item the receptionist had rejected at check-in that is detected again.
+  If either walk-around failed, no comparison is claimed (D-021).
 
 ## AI services used (mandatory declaration)
 | Service | Used for | Model / version | Notes |
