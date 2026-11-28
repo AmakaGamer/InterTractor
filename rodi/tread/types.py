@@ -11,6 +11,8 @@ import logging
 import math
 from dataclasses import dataclass, field
 
+import numpy as np
+
 from rodi.contracts import Flag
 
 logger = logging.getLogger(__name__)
@@ -142,3 +144,27 @@ class DepthEstimate:
     depth_mm: float
     u_mm: float
     flags: tuple[Flag, ...] = ()
+
+
+# ---------------------------------------------------------------------------
+# Preprocessed image (output of stage 1)
+# ---------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class Preprocessed:
+    """EXIF-corrected image with a coarse ROI mask.
+
+    All arrays share the same spatial dimensions ``(H, W)``:
+    - ``bgr``: dtype uint8, shape (H, W, 3), Blue-Green-Red channel order.
+    - ``gray``: dtype uint8, shape (H, W), luminance channel.
+    - ``roi_mask``: dtype uint8, shape (H, W), values in {0, 255};
+      255 = likely tread region, 0 = background / excluded.
+
+    Failure behaviour: corrupt or missing input raises
+    :class:`~rodi.errors.InputQualityError` before this object is created.
+    """
+
+    bgr: np.ndarray  # shape (H, W, 3), dtype uint8
+    gray: np.ndarray  # shape (H, W), dtype uint8
+    roi_mask: np.ndarray  # shape (H, W), dtype uint8, values {0, 255}
