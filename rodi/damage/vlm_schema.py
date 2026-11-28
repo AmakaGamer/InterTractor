@@ -14,12 +14,14 @@ from __future__ import annotations
 from collections.abc import Sequence
 from enum import StrEnum
 from importlib import resources
-from typing import NamedTuple
+from typing import Final, NamedTuple
 
 from pydantic import BaseModel, ConfigDict, Field
 
 from rodi.contracts import CarPart, DamageType, Severity, Side
 
+# Prompt versions: bump on ANY wording change of the matching ``prompts/*.md`` (also its first line); part of the
+# LLM cache key.
 SURVEY_PROMPT_VERSION = "l5-survey-v1"
 DETECT_PROMPT_VERSION = "l5-detect-v1"  # original wording (kept for comparison); see DETECT_PROMPTS
 DETECT_PROMPT_V2_VERSION = "l5-detect-v2"  # experiment l5-E1: recall-oriented wording
@@ -27,7 +29,7 @@ DETECT_PROMPT_V2_VERSION = "l5-detect-v2"  # experiment l5-E1: recall-oriented w
 DETECT_PROMPT_DEFAULT = "l5-detect-v2"  # experiment l5-E1/E2 decision; must match Settings.l5_detect_prompt
 DETECT_PROMPTS: dict[str, str] = {DETECT_PROMPT_VERSION: "detect", DETECT_PROMPT_V2_VERSION: "detect_v2"}
 VERIFY_PROMPT_VERSION = "l5-verify-v1"
-"""Bump on ANY wording change of the matching ``prompts/*.md`` (also its first line); part of the LLM cache key."""
+CONDITION_PROMPT_VERSION = "l5-condition-v3"  # plan A-l5-e3, E3b: lamps/mirrors/wheels comparative call
 
 MAX_SURVEY_FRAMES = 24  # the survey sends ~16 thumbnails; headroom for a denser setting (guess)
 MAX_DETECT_FRAMES = 8  # plan: batches of 4-8 consecutive frames (sweep constant)
@@ -36,6 +38,10 @@ MAX_DAMAGES_PER_FRAME = 6  # per frame, from the plan
 MAX_IMAGE_PROBLEMS = 8  # one per FrameProblem member
 MAX_CONDITIONS = 8  # one per Condition member
 MAX_FRAME_NO = 9999  # frame labels are small indexes chosen by the orchestrator
+MAX_CONDITION_IMAGES = (
+    8  # plan E3b: 2 headlight + 2 mirror + 4 wheel images, ~1 detect call (MAX_DETECT_FRAMES)
+)
+MAX_CONDITION_JUDGEMENTS = 16  # plan E3b: one image can carry 2 hinted parts (mirror + wheel in a side view)
 BBOX_LEN = 4  # [x, y, w, h], normalised to the frame
 
 _PROMPT_PACKAGE = "rodi.damage"
@@ -212,6 +218,59 @@ class VerifyRead(BaseModel):
     confidence: float = Field(ge=0.0, le=1.0)
 
 
+class ConditionPart(StrEnum):
+    """Parts the condition call judges (values equal the ``CarPart`` values)."""
+
+    HEADLIGHT = CarPart.HEADLIGHT.value
+    MIRROR = CarPart.MIRROR.value
+    FRONT_WHEEL = CarPart.FRONT_WHEEL.value
+    REAR_WHEEL = CarPart.REAR_WHEEL.value
+
+    @property
+    def car_part(self) -> CarPart:
+        return CarPart(self.value)
+
+
+# The defect type is fixed by the part, so the call cannot invent scratches.
+# RODI vocabulary: opticas amarillentas, carcasas descoloridas, tapacubos.
+CONDITION_DEFECT: Final[dict[ConditionPart, DamageType]] = {
+    ConditionPart.HEADLIGHT: DamageType.FADED,
+    ConditionPart.MIRROR: DamageType.FADED,
+    ConditionPart.FRONT_WHEEL: DamageType.MISSING_PART,
+    ConditionPart.REAR_WHEEL: DamageType.MISSING_PART,
+}
+
+
+class ConditionVerdict(StrEnum):
+    DEFECT = "defect"
+    OK = "ok"
+    CANNOT_JUDGE = "cannot_judge"
+
+
+class ConditionJudgement(BaseModel):
+    """One judgement for one (image, hinted part). ``bbox`` is [x, y, w, h] normalised, required for ``defect``."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    image_no: int = Field(ge=1, le=MAX_CONDITION_IMAGES)
+    part: ConditionPart
+    verdict: ConditionVerdict
+    both_units_affected: (
+        bool | None
+    )  # headlight/mirror only: both units seen across the images and both defective
+    bbox: list[float] | None = Field(min_length=BBOX_LEN, max_length=BBOX_LEN)
+    confidence: float = Field(ge=0.0, le=1.0)
+    lookalike_risk: LookalikeRisk
+
+
+class ConditionRead(BaseModel):
+    """Comparative look at lamps, mirrors and wheels across a few frames (one call per video)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    judgements: list[ConditionJudgement] = Field(max_length=MAX_CONDITION_JUDGEMENTS)
+
+
 BBOX_TOLERANCE = 0.02  # models overshoot the frame edge by a pixel or two (guess)
 
 
@@ -274,6 +333,31 @@ def build_detect_prompt(
     return f"{load_prompt(DETECT_PROMPTS[version])}\n{context}{_frame_lines(frames)}\n"
 
 
+class ConditionImage(NamedTuple):
+    """An image of the condition call: its frame, timestamp, resolved view and the parts to judge in it."""
+
+    frame_no: int
+    t_s: float
+    view: ViewKind
+    parts: tuple[ConditionPart, ...]
+
+
+def build_condition_prompt(
+    images: Sequence[ConditionImage],
+    conditions: Sequence[Condition] = (),
+    paint_colour: PaintColour = PaintColour.UNKNOWN,
+) -> str:
+    """Stable condition prefix + survey context + one line per image with the parts to judge (variable, last)."""
+    shown = ", ".join(c.value for c in conditions) or Condition.NONE.value
+    context = f"Survey context: conditions = {shown}; paint colour = {paint_colour.value}.\n"
+    lines = "\n".join(
+        f"- image {position}: frame_no={img.frame_no}, time {format_timestamp(img.t_s)}, view={img.view.value}, "
+        f"judge: {', '.join(p.value for p in img.parts)}"
+        for position, img in enumerate(images, start=1)
+    )
+    return f"{load_prompt('condition')}\n{context}{lines}\n"
+
+
 def build_verify_prompt(part: CarPart, damage_type: DamageType, frames: Sequence[FrameLabel]) -> str:
     """Stable verify prefix + the claim under test + labelled images (variable, last)."""
     claim = f"Claim to check: part = {part.value}; damage type = {damage_type.value}.\n"
@@ -282,13 +366,22 @@ def build_verify_prompt(part: CarPart, damage_type: DamageType, frames: Sequence
 
 __all__ = [
     "BBOX_TOLERANCE",
+    "CONDITION_DEFECT",
+    "CONDITION_PROMPT_VERSION",
     "DETECT_PROMPTS",
     "DETECT_PROMPT_DEFAULT",
     "DETECT_PROMPT_V2_VERSION",
     "DETECT_PROMPT_VERSION",
+    "MAX_CONDITION_IMAGES",
+    "MAX_CONDITION_JUDGEMENTS",
     "SURVEY_PROMPT_VERSION",
     "VERIFY_PROMPT_VERSION",
     "Condition",
+    "ConditionImage",
+    "ConditionJudgement",
+    "ConditionPart",
+    "ConditionRead",
+    "ConditionVerdict",
     "DamageDetail",
     "DamageRead",
     "DetectBatchRead",
@@ -305,6 +398,7 @@ __all__ = [
     "ViewKind",
     "WalkDirection",
     "bbox_in_frame",
+    "build_condition_prompt",
     "build_detect_prompt",
     "build_survey_prompt",
     "build_verify_prompt",

@@ -154,6 +154,13 @@ EvidenceLookup = Callable[["Cluster"], Sequence[Evidence]]
 """Returns evidence for a cluster, best first (S6/S7 plug in here; extra items beyond MAX_EVIDENCE are cut)."""
 
 
+class CandidateSource(enum.StrEnum):
+    """Which model call produced an observation (plan A-l5-e3, E3b)."""
+
+    DETECT = "detect"
+    CONDITION = "condition"  # one comparative lamps/mirrors/wheels call: one opinion, never corroboration
+
+
 @dataclass(frozen=True)
 class Candidate:
     """One damage observation in one frame, side already resolved geometrically (orientation.py)."""
@@ -170,6 +177,7 @@ class Candidate:
     lookalike: bool  # model flagged reflection/water/dirt/crease/design line
     severity: Severity
     rel_sharpness: float  # frame sharpness relative to the video's, 0..1
+    source: CandidateSource = CandidateSource.DETECT
 
 
 @dataclass(frozen=True)
@@ -208,6 +216,11 @@ class Cluster:
     @property
     def n_frames(self) -> int:
         return len({c.frame_index for c in self.candidates})
+
+    @property
+    def n_detect_frames(self) -> int:
+        """Distinct frames of DETECT observations (condition-call frames never count as corroboration)."""
+        return len({c.frame_index for c in self.candidates if c.source is CandidateSource.DETECT})
 
     @property
     def first_t_s(self) -> float:
@@ -261,18 +274,29 @@ def cluster(candidates: Iterable[Candidate]) -> list[Cluster]:
 
     clusters: list[Cluster] = []
     for (part, family), by_side in groups.items():
+        if part in SYMMETRIC_PARTS and Side.BOTH in by_side:
+            _absorb_into_both(by_side)
         sided = [s for s in by_side if s is not None]
         if None in by_side and len(sided) == 1:
             by_side[sided[0]].extend(by_side.pop(None))
         if part in SYMMETRIC_PARTS and Side.LEFT in by_side and Side.RIGHT in by_side:
             left, right = by_side.pop(Side.LEFT), by_side.pop(Side.RIGHT)
-            both = [*left, *right, *by_side.pop(Side.BOTH, [])]
+            both = [*left, *right]
             side_conf = min(_mean_side_conf(left), _mean_side_conf(right))
             clusters.append(Cluster(part, Side.BOTH, family, tuple(sorted(both, key=_sort_key)), side_conf))
         for side, members in by_side.items():
             ordered = tuple(sorted(members, key=_sort_key))
             clusters.append(Cluster(part, side, family, ordered, _mean_side_conf(ordered)))
     return merge_split_clusters(clusters)
+
+
+def _absorb_into_both(by_side: dict[Side | None, list[Candidate]]) -> None:
+    """A BOTH group (both lamps/mirrors judged together) takes the LEFT and RIGHT groups of the same family.
+
+    Today only the condition call emits ``Side.BOTH``; the detect path never does, so detect-only output is unchanged.
+    """
+    for side in (Side.LEFT, Side.RIGHT):
+        by_side[Side.BOTH].extend(by_side.pop(side, []))
 
 
 def _fix_impossible_centre(cand: Candidate) -> Candidate:
@@ -523,6 +547,7 @@ def decide(cl: Cluster, score_value: float, verification: Verification | None) -
     if (
         score_value >= CONFIRM_AT
         and cl.n_frames >= MIN_FRAMES_TO_CONFIRM
+        and cl.n_detect_frames >= MIN_FRAMES_TO_CONFIRM  # E3b: condition-only items are never confirmed
         and _verification_value(verification) > 0.0
         and cl.side_conf >= SIDE_CONF_MIN
         and not cl.part_doubt

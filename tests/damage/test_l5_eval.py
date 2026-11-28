@@ -495,3 +495,45 @@ def test_real_ground_truth_has_29_items_and_no_plate_field(tmp_path: Path) -> No
         for line in txt.read_text(encoding="utf-8").splitlines():
             if line.lower().startswith("matr") and ":" in line:
                 assert line.split(":", 1)[1].strip() not in dumped
+
+
+def test_allow_miss_lets_only_the_named_schema_go_live(tmp_path: Path) -> None:
+    from pydantic import BaseModel
+
+    from rodi.llm import CachedVisionClient, ImageInput, RawResult
+
+    class ConditionRead(BaseModel):
+        x: int
+
+    class OtherRead(BaseModel):
+        x: int
+
+    provider_calls: list[str] = []
+
+    class Client(CachedVisionClient):
+        provider_name = "test"  # type: ignore[assignment]
+
+        def _call_provider(self, *, prompt, images, json_schema):  # type: ignore[no-untyped-def]
+            provider_calls.append(prompt)
+            return RawResult(text='{"x": 3}')
+
+        def _is_transient(self, exc: BaseException) -> bool:
+            return False
+
+    client = Client(model="m", cache_dir=tmp_path)
+    image = ImageInput(data=b"\xff\xd8abc", mime_type="image/jpeg")
+    with ev.cache_only_mode(["ConditionRead"]) as stats:
+        assert (
+            client.generate_structured(prompt="p", images=[image], schema=ConditionRead, prompt_version="v").x
+            == 3
+        )
+        with pytest.raises(ev.CacheMissError):
+            client.generate_structured(prompt="p", images=[image], schema=OtherRead, prompt_version="v")
+    assert provider_calls == ["p"] and stats["live"] == 1 and stats["misses"] == 1
+
+
+def test_allow_miss_without_cache_only_is_refused(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    gt_path, _ = _write_gt_and_preds(tmp_path)
+    code = ev.main(["--dataset-dir", str(tmp_path), "--gt", str(gt_path), "--allow-miss", "ConditionRead"])
+    assert code == 2
+    assert "--allow-miss needs" in capsys.readouterr().err

@@ -21,12 +21,14 @@ from rodi.contracts import (
 from rodi.damage.aggregate import (
     MAX_EVIDENCE,
     Candidate,
+    CandidateSource,
     Decision,
     Verification,
     assess,
     build_items,
     clean_and_unseen_zones,
     cluster,
+    decide,
     merge_split_clusters,
     score,
 )
@@ -46,6 +48,7 @@ def cand(
     lookalike: bool = False,
     detail: DamageDetail = DamageDetail.NONE,
     rel_sharpness: float = 0.9,
+    source: CandidateSource = CandidateSource.DETECT,
 ) -> Candidate:
     return Candidate(
         t_s=t_s,
@@ -60,6 +63,7 @@ def cand(
         lookalike=lookalike,
         severity=Severity.MINOR,
         rel_sharpness=rel_sharpness,
+        source=source,
     )
 
 
@@ -472,3 +476,69 @@ def test_merge_result_does_not_depend_on_input_order() -> None:
     clusters = cluster(cands)
     for order in (list(reversed(clusters)), clusters[1:] + clusters[:1]):
         assert merge_split_clusters(order) == base
+
+
+# ------------------------------------------------------------------------------------------------ E3b: condition
+
+
+def test_both_group_absorbs_left_and_right_of_symmetric_parts() -> None:
+    cands = [
+        cand(1.0, part=CarPart.MIRROR, side=Side.BOTH, damage_type=DamageType.FADED),
+        cand(5.0, part=CarPart.MIRROR, side=Side.LEFT, damage_type=DamageType.FADED),
+        cand(9.0, part=CarPart.MIRROR, side=Side.RIGHT, damage_type=DamageType.FADED),
+    ]
+    clusters = cluster(cands)
+    assert [(c.part, c.side) for c in clusters] == [(CarPart.MIRROR, Side.BOTH)]
+    assert len(clusters[0].candidates) == 3
+
+
+def test_both_does_not_absorb_sides_of_non_symmetric_parts() -> None:
+    cands = [
+        cand(1.0, part=CarPart.FRONT_DOOR, side=Side.BOTH),
+        cand(5.0, part=CarPart.FRONT_DOOR, side=Side.LEFT),
+    ]
+    assert sorted(c.side.value for c in cluster(cands) if c.side) == ["both", "left"]
+
+
+def test_sideless_candidate_joins_the_both_group() -> None:
+    cands = [
+        cand(1.0, part=CarPart.HEADLIGHT, side=Side.BOTH, damage_type=DamageType.FADED),
+        cand(4.0, part=CarPart.HEADLIGHT, side=None, damage_type=DamageType.FADED),
+    ]
+    clusters = cluster(cands)
+    assert len(clusters) == 1 and clusters[0].side is Side.BOTH and len(clusters[0].candidates) == 2
+
+
+def test_condition_only_cluster_is_never_confirmed_even_with_many_frames_and_positive_verify() -> None:
+    cands = [
+        cand(t, part=CarPart.HEADLIGHT, side=Side.BOTH, damage_type=DamageType.FADED, model_conf=0.95,
+             side_conf=1.0, source=CandidateSource.CONDITION)
+        for t in (1.0, 2.0, 3.0)
+    ]  # fmt: skip
+    cl = cluster(cands)[0]
+    assert cl.n_detect_frames == 0
+    ver = Verification(cl.ref, Verdict.DAMAGE, 0.95)
+    assert decide(cl, 0.95, ver) is Decision.PENDING
+
+
+def test_a_condition_frame_is_not_the_second_frame_that_confirms_a_detect_item() -> None:
+    cands = [
+        cand(1.0, part=CarPart.HEADLIGHT, side=Side.BOTH, damage_type=DamageType.FADED, side_conf=1.0),
+        cand(2.0, part=CarPart.HEADLIGHT, side=Side.BOTH, damage_type=DamageType.FADED, side_conf=1.0,
+             source=CandidateSource.CONDITION),
+    ]  # fmt: skip
+    cl = cluster(cands)[0]
+    assert cl.n_frames == 2 and cl.n_detect_frames == 1
+    assert decide(cl, 0.95, Verification(cl.ref, Verdict.DAMAGE, 0.95)) is Decision.PENDING
+
+
+def test_mixed_sources_cluster_is_deterministic_and_keeps_every_candidate() -> None:
+    cands = [
+        cand(1.0, part=CarPart.MIRROR, side=Side.BOTH, damage_type=DamageType.FADED,
+             source=CandidateSource.CONDITION),
+        cand(2.0, part=CarPart.MIRROR, side=Side.LEFT, damage_type=DamageType.FADED),
+        cand(3.0, part=CarPart.MIRROR, side=Side.RIGHT, damage_type=DamageType.FADED),
+    ]  # fmt: skip
+    a, b = cluster(cands), cluster(list(reversed(cands)))
+    assert a == b
+    assert sum(len(c.candidates) for c in a) == len(cands)

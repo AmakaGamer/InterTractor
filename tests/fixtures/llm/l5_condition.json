@@ -1,0 +1,8 @@
+{"judgements": [
+  {"image_no": 1, "part": "headlight", "verdict": "defect", "both_units_affected": true,
+   "bbox": [0.15, 0.40, 0.70, 0.18], "confidence": 0.8, "lookalike_risk": "none"},
+  {"image_no": 1, "part": "mirror", "verdict": "ok", "both_units_affected": null,
+   "bbox": null, "confidence": 0.7, "lookalike_risk": "none"},
+  {"image_no": 2, "part": "front_wheel", "verdict": "cannot_judge", "both_units_affected": null,
+   "bbox": null, "confidence": 0.2, "lookalike_risk": "dirt"}
+]}
