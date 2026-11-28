@@ -1,0 +1,4 @@
+#!/bin/sh
+# Blocks commits that contain secrets, RODI data, videos or files > 5 MB.
+# Enable once per clone:  git config core.hooksPath .githooks
+exec python3 "$(git rev-parse --show-toplevel)/.claude/hooks/secret_scan.py" --staged

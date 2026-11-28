@@ -1,0 +1,43 @@
+# Tool configuration only. Runtime dependencies live in requirements.txt (team convention, see docs/PLAN.md);
+# dev tools in requirements-dev.txt.
+
+[tool.ruff]
+line-length = 110
+target-version = "py311"
+src = ["rodi", "tests", "eval"]
+extend-exclude = ["data", "outputs", ".work", "app"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "SIM", "C4", "RUF", "S", "PTH", "RET", "ARG", "T20"]
+ignore = ["E501"]  # the formatter handles line length
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["S101", "ARG", "T20"]
+"eval/**" = ["T20"]
+"rodi/cli.py" = ["T20"]
+
+[tool.mypy]
+python_version = "3.11"
+strict = true
+files = ["rodi"]
+plugins = ["pydantic.mypy"]
+ignore_missing_imports = true  # cv2 and some SDKs ship no stubs
+warn_unused_ignores = true
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q --strict-markers -m 'not llm and not slow'"
+markers = [
+  "slow: takes more than ~2 s; excluded by default (run with -m slow)",
+  "llm: calls a real vision API and costs money; excluded by default (run with -m llm)",
+  "data: needs data/dataset or data/own; must skip when the data is missing",
+]
+filterwarnings = ["error::DeprecationWarning:rodi.*"]
+
+[tool.coverage.run]
+source = ["rodi"]
+branch = true
+
+[tool.coverage.report]
+skip_empty = true
+show_missing = true

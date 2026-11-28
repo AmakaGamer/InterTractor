@@ -1,0 +1,6 @@
+{
+  "env": {
+    "RODI_OWNER": "B",
+    "RODI_OWNED_PATHS": "rodi/tread/*,eval/l3_*,tests/tread/*,tests/fixtures/tread/*,data/own/tread/*,docs/capture-protocol.md"
+  }
+}

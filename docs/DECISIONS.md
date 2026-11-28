@@ -59,3 +59,11 @@ Template:
 - **Decision:** each detected damage carries a confidence; high → "Confirmado" candidate, low → "Pendiente de verificar". The app lets the receptionist confirm/reject with one tap before the PDF.
 - **Why:** subtle damage is hard even for humans; RODI's own sample PDFs use exactly these two states.
 - **Impact:** `DamageItem` needs `confidence` + `status`; C builds the confirm UI.
+
+## D-007 · Claude Code agent system and guardrails (`.claude/`)
+- **When / who:** Sat · proposed by the slot that added `.claude/` (review at the next sync)
+- **Status:** active
+- **Decision:** every teammate uses the shared `.claude/` setup. The main session orchestrates 16 subagents with a model per job (Opus: planner, reviewer, debugger, L3 and L5 experts; Sonnet: implementer, tests, security, perf, L1/L2, vision-client and UX experts; Haiku: scout, test-runner, dataset-curator, docs). The protocol is in `.claude/rules/agent-workflow.md`; slash commands are `/task`, `/audit`, `/preflight`, `/eval-l3`, `/eval-l5`, `/experiment`, `/handoff`, `/contract-change`. The hooks block reading or writing secrets, committing `data/` or keys, force-push and skipping git hooks, and they ask before an edit outside your slot's paths (`RODI_OWNED_PATHS`). Conventions: task plans and handoffs go in `.work/` (gitignored); accuracy logs go in `docs/experiments/l<N>.md`; vision calls go through `rodi/llm.py` (A); scorers are `eval/l1l2_eval.py`, `eval/l3_eval.py`, `eval/l5_eval.py`; tool config lives in `pyproject.toml` (ruff, mypy, pytest) and dev tools in `requirements-dev.txt`.
+- **Why:** three parallel Claudes need the same quality bar and the same guardrails without spending tokens on re-orientation. Path-scoped rules load the spec for a level only when it is being worked on.
+- **Alternatives:** one shared CLAUDE.md only (more tokens per session, no enforcement).
+- **Impact:** each person copies their slot templates from `.claude/templates/` (see `.claude/README.md`) and runs `git config core.hooksPath .githooks` once.

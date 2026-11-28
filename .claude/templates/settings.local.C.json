@@ -1,0 +1,6 @@
+{
+  "env": {
+    "RODI_OWNER": "C",
+    "RODI_OWNED_PATHS": "rodi/api.py,rodi/api/*,rodi/report/*,app/*,tests/api/*,tests/test_api*,tests/report/*,tests/fixtures/report/*"
+  }
+}

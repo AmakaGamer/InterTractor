@@ -1,0 +1,6 @@
+{
+  "env": {
+    "RODI_OWNER": "A",
+    "RODI_OWNED_PATHS": "rodi/contracts.py,rodi/cli.py,rodi/llm.py,rodi/config.py,rodi/errors.py,rodi/__init__.py,rodi/tyre/*,rodi/damage/*,eval/l1l2_*,eval/l5_*,eval/__init__.py,tests/conftest.py,tests/tyre/*,tests/damage/*,tests/test_cli*,tests/test_contract*,tests/fixtures/tyre/*,tests/fixtures/damage/*,tests/fixtures/cli/*,tests/fixtures/llm/*,data/own/sidewall/*,data/frames/*,data/dataset/ground_truth.json"
+  }
+}

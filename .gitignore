@@ -480,3 +480,10 @@ dist/
 .next/
 .vite/
 npm-debug.log*
+
+# Claude Code agent system (D-007)
+.work/
+CLAUDE.local.md
+.claude/settings.local.json
+.coverage
+htmlcov/
