@@ -10,9 +10,8 @@ Delegate to `test-runner` with exactly these commands (skip a line if its target
 1. `python -m pytest -q`
 2. `ruff check . && ruff format --check .`
 3. `mypy rodi`
-4. `python -m rodi.cli 1 tests/fixtures/cli/l1/*` (and levels 2, 3 on `tests/fixtures/cli/l2/*`, `l3/*` if present)
-   then check that every output JSON parses and has
-   `schema_version`, `status`, `element_id`.
+4. `python -m rodi.cli all tests/fixtures/testset --out <tmp> --mock`, then check that every `<tmp>/lN/<id>.json`
+   parses and has `schema_version`, `status`, `element_id`, and that each `<tmp>/lN/` has `results.csv` + `score.json`.
 5. `python3 .claude/hooks/secret_scan.py --all`
 6. `git status --porcelain | grep -E '^(\?\?|A ).*(data/|outputs/|\.env$|\.mp4$)' || true` → must be empty.
 

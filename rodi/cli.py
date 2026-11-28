@@ -6,17 +6,23 @@ Levels:
   3  tread photos     inputs are tyre folders or images; one element per tyre (1-3 photos), see --group
                       (folders are searched recursively; nested ids join the path: car1/FL -> car1_FL)
   5  360 video        inputs are videos or folders of videos; one element per video
+  all                 canonical test set (D-018): ``all <root>`` runs every existing <root>/l1 l2 l3 l5 folder
   schema              export the contract JSON Schemas (for the Flutter app) to --out (default docs/schema)
 
 Output: JSON Lines on stdout (one element per line, sorted keys). With ``--out DIR`` also writes
 ``DIR/<element_id>.json`` per element plus ``DIR/summary.json``. One bad element never stops the run: it is
 reported with ``status: "error"``; so is every element of a level whose module does not exist yet (unless
 ``--mock``). Exit code 0 unless the invocation itself is invalid (2).
+
+``all`` writes ``DIR/lN/...`` per level, each with ``results.csv`` (flat row per element, empty cell = not
+measured), ``score.json`` where ``lN/labels.csv`` (L5: ``<id>.txt``) exists, a human score
+table on stderr (stdout stays pure JSON Lines) and ``DIR/summary.json``.
 """
 
 from __future__ import annotations
 
 import argparse
+import csv
 import json
 import logging
 import re
@@ -27,12 +33,14 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Literal
+from typing import Any, Literal
 
 from pydantic import BaseModel
 
+from rodi import scoring
 from rodi.contracts import (
     PUBLIC_MODELS,
+    SCHEMA_VERSION,
     InspectionKind,
     Meta,
     RunSummary,
@@ -42,19 +50,17 @@ from rodi.contracts import (
     TyrePosition,
     WalkaroundResult,
 )
+from rodi.scoring import IMAGE_EXTS, VIDEO_EXTS, safe_id
 from rodi.services import Services, get_services
 
 logger = logging.getLogger("rodi.cli")
 
-IMAGE_EXTS = frozenset({".jpg", ".jpeg", ".png", ".heic", ".heif", ".webp", ".bmp", ".tif", ".tiff"})
-VIDEO_EXTS = frozenset({".mp4", ".mov", ".m4v", ".avi", ".mkv", ".webm"})
 # Photo-number / zone suffix of a tread photo: FL_1.jpg, FL-2.jpg, FL_a.jpg, FL_inner.jpg (not "tyre_01")
 _PHOTO_SUFFIX = re.compile(
     r"^(?P<tyre>.+?)[_-](?P<photo>[1-3]|[a-c]|inner|centre|center|outer|in|mid|out)$", re.IGNORECASE
 )
 MAX_PHOTOS_PER_TYRE = 3  # spec: 1-3 tread photos per tyre
 _POSITION_TOKEN = re.compile(r"(?:^|[^a-z])(fl|fr|rl|rr)(?:$|[^a-z])", re.IGNORECASE)
-_UNSAFE = re.compile(r"[^A-Za-z0-9._-]+")
 
 AnyLevelResult = TyreCodeResult | TreadResult | WalkaroundResult
 Level = Literal[1, 2, 3, 5]
@@ -70,12 +76,6 @@ class Element:
     files: tuple[Path, ...] = ()
 
 
-def safe_id(raw: str) -> str:
-    """Filename-safe element id (contract pattern ``[A-Za-z0-9][A-Za-z0-9._-]{0,63}``)."""
-    cleaned = _UNSAFE.sub("_", raw).strip("._-")[:64]
-    return cleaned or "element"
-
-
 def infer_position(element_id: str) -> TyrePosition | None:
     """FL/FR/RL/RR token in the id (e.g. ``car1_FL``) -> position; otherwise None."""
     match = _POSITION_TOKEN.search(element_id)
@@ -85,23 +85,51 @@ def infer_position(element_id: str) -> TyrePosition | None:
 def _files_in(folder: Path, exts: frozenset[str]) -> list[Path]:
     """Direct files with a known extension; hidden/AppleDouble files (``._x.jpg``) are skipped."""
     return sorted(
-        p for p in folder.iterdir() if p.is_file() and not p.name.startswith(".") and p.suffix.lower() in exts
+        p
+        for p in folder.iterdir()
+        if p.is_file()
+        and not p.name.startswith(".")
+        and p.name.casefold() not in JUNK_FILES
+        and p.suffix.lower() in exts
     )
 
 
-def _image_folders(root: Path, exts: frozenset[str]) -> list[Path]:
-    """``root`` and every non-hidden subfolder (recursive) that directly contains matching files."""
+JUNK_DIRS = frozenset({"__macosx"})  # archive/OS leftovers that are never test data
+JUNK_FILES = frozenset({"thumbs.db", "desktop.ini"})
+
+
+def _skippable_part(part: str) -> bool:
+    return part.startswith(".") or part.casefold() in JUNK_DIRS
+
+
+def _inside(folder: Path, exclude: Path | None) -> bool:
+    if exclude is None:
+        return False
+    resolved = folder.resolve()
+    return resolved == exclude or exclude in resolved.parents
+
+
+def _image_folders(root: Path, exts: frozenset[str], exclude: Path | None = None) -> list[Path]:
+    """``root`` and every visible subfolder (recursive) that directly contains matching files.
+
+    Hidden folders, ``__MACOSX`` and ``exclude`` (the output folder, when it lives inside the input) are skipped.
+    """
+    skip = exclude.resolve() if exclude is not None else None
     folders = [root, *sorted(d for d in root.rglob("*") if d.is_dir())]
-    visible = [d for d in folders if not any(part.startswith(".") for part in d.relative_to(root).parts)]
+    visible = [
+        d
+        for d in folders
+        if not any(_skippable_part(part) for part in d.relative_to(root).parts) and not _inside(d, skip)
+    ]
     return [d for d in visible if _files_in(d, exts)]
 
 
-def _expand(inputs: Sequence[str], exts: frozenset[str]) -> list[Path]:
+def _expand(inputs: Sequence[str], exts: frozenset[str], exclude: Path | None = None) -> list[Path]:
     paths: list[Path] = []
     for raw in inputs:
         path = Path(raw)
         if path.is_dir():
-            paths.extend(f for d in _image_folders(path, exts) for f in _files_in(d, exts))
+            paths.extend(f for d in _image_folders(path, exts, exclude) for f in _files_in(d, exts))
         elif path.is_file():
             paths.append(path)
         else:
@@ -159,10 +187,12 @@ def _folder_ids(root: Path, folder: Path) -> tuple[str | None, str]:
     return ("_".join(rel) or None), ("_".join(rel) or root.resolve().name)
 
 
-def collect_files(inputs: Sequence[str], exts: frozenset[str], group: str) -> list[Element]:
+def collect_files(
+    inputs: Sequence[str], exts: frozenset[str], group: str, exclude: Path | None = None
+) -> list[Element]:
     """Group input files into elements. ``file``: one per file; ``dir``: one per folder; ``auto``: tyres."""
     if group == "file":
-        return [Element(safe_id(p.stem), files=(p,)) for p in _expand(inputs, exts)]
+        return [Element(safe_id(p.stem), files=(p,)) for p in _expand(inputs, exts, exclude)]
     elements: list[Element] = []
     loose: list[Path] = []
     for raw in inputs:
@@ -170,7 +200,7 @@ def collect_files(inputs: Sequence[str], exts: frozenset[str], group: str) -> li
         if not root.is_dir():
             loose.extend(_expand([raw], exts))
             continue
-        for folder in _image_folders(root, exts):
+        for folder in _image_folders(root, exts, exclude):
             prefix, folder_id = _folder_ids(root, folder)
             files = _files_in(folder, exts)
             if group == "dir":
@@ -264,21 +294,28 @@ def export_schemas(out_dir: Path) -> list[Path]:
     return written
 
 
-def _collect(level: Level, inputs: Sequence[str], group: str) -> list[Element]:
+def _collect(level: Level, inputs: Sequence[str], group: str, exclude: Path | None = None) -> list[Element]:
     if level == 1:
         return collect_l1(inputs)
     if level == 5:
-        return collect_files(inputs, VIDEO_EXTS, "file")
+        return collect_files(inputs, VIDEO_EXTS, "file", exclude)
     default = "file" if level == 2 else "auto"
-    return collect_files(inputs, IMAGE_EXTS, default if group == "default" else group)
+    return collect_files(inputs, IMAGE_EXTS, default if group == "default" else group, exclude)
 
 
-def run(level: Level, inputs: Sequence[str], *, out_dir: Path | None, group: str, kind: InspectionKind,
-        mock: bool, emit: Callable[[str], None] = print) -> RunSummary:  # fmt: skip
-    """Run every element of one level and emit/write its JSON. Returns the run summary."""
+def run_elements(
+    level: Level,
+    elements: Sequence[Element],
+    *,
+    out_dir: Path | None,
+    kind: InspectionKind,
+    mock: bool,
+    emit: Callable[[str], None] = print,
+    write_csv: bool = False,
+) -> tuple[RunSummary, list[AnyLevelResult]]:
+    """Run the given elements of one level; emit/write JSON, ``results.csv`` and ``summary.json``."""
     started = time.monotonic()
     services = get_services(use_mocks=mock)
-    elements = dedupe_ids(_collect(level, inputs, group))
     if out_dir is not None:
         out_dir.mkdir(parents=True, exist_ok=True)
     results = [run_element(level, el, services, kind, allow_mock=mock) for el in elements]
@@ -298,16 +335,127 @@ def run(level: Level, inputs: Sequence[str], *, out_dir: Path | None, group: str
         ),
     )
     if out_dir is not None:
+        if write_csv:
+            scoring.write_results_csv(out_dir / "results.csv", level, results)
         (out_dir / "summary.json").write_text(dump_json(to_output(summary)) + "\n", encoding="utf-8")
-    return summary
+    return summary, results
+
+
+def run(level: Level, inputs: Sequence[str], *, out_dir: Path | None, group: str, kind: InspectionKind,
+        mock: bool, emit: Callable[[str], None] = print) -> RunSummary:  # fmt: skip
+    """Run every element of one level and emit/write its JSON. Returns the run summary."""
+    elements = dedupe_ids(_collect(level, inputs, group))
+    return run_elements(level, elements, out_dir=out_dir, kind=kind, mock=mock, emit=emit)[0]
+
+
+# ------------------------------------------------------------------------------ `all` (D-018 test set)
+
+ALL_LEVELS: tuple[Level, ...] = (1, 2, 3, 5)
+LABELS_NAME = "labels.csv"
+L1_CODES_COLUMNS = ("id", "text")
+
+
+def collect_l1_folder(folder: Path) -> list[Element]:
+    """``<folder>/*.txt`` (one code per line) and ``*.csv`` with ``id,text`` columns; labels.csv is skipped.
+
+    One unreadable file is logged and skipped; the others still count.
+    """
+    elements: list[Element] = []
+    for path in sorted(p for p in folder.iterdir() if p.is_file() and not p.name.startswith(".")):
+        if path.name == LABELS_NAME or path.name.casefold() in JUNK_FILES:
+            continue
+        reader = {".txt": lambda p: collect_l1([str(p)]), ".csv": _l1_from_csv}.get(path.suffix.lower())
+        if reader is None:
+            continue
+        try:
+            elements.extend(reader(path))
+        except (scoring.ScoringError, OSError, UnicodeDecodeError, csv.Error) as exc:
+            logger.warning("L1 file %s skipped: %s", path.name, type(exc).__name__)
+    return elements
+
+
+def _l1_from_csv(path: Path) -> list[Element]:
+    """``id,text`` rows (delimiter sniffed, cp1252 fallback via ``scoring.read_labels``)."""
+    table = scoring.read_labels(path)
+    if not set(L1_CODES_COLUMNS) <= table.columns:
+        logger.warning("%s: expected columns %s, skipped", path.name, ",".join(L1_CODES_COLUMNS))
+        return []
+    pairs = [(r.get("id", ""), _clean_text(r.get("text", ""))) for r in table.rows]
+    return [Element(safe_id(eid), text=text) for eid, text in pairs if eid and text]
+
+
+def collect_level_dir(level: Level, folder: Path, exclude: Path | None = None) -> list[Element]:
+    """Elements of one ``<root>/lN`` folder with the default grouping of that level.
+
+    ``exclude`` (the ``--out`` folder when it sits inside the input) is never descended into.
+    """
+    if level == 1:
+        return dedupe_ids(collect_l1_folder(folder))
+    return dedupe_ids(_collect(level, [str(folder)], "default", exclude))
+
+
+def _score_headline(score: dict[str, Any] | None) -> dict[str, object] | None:
+    if score is None:
+        return None
+    keys = ("whole_code_accuracy", "mae_mm", "coverage", "f1_micro", "available", "labels_error", "mock")
+    return {k: score[k] for k in keys if k in score}
+
+
+def _run_level_dir(
+    level: Level, folder: Path, level_out: Path | None, kind: InspectionKind, mock: bool
+) -> dict[str, object]:
+    """One level of ``all``: run, score if labels exist, return its entry for the top-level summary."""
+    out_dir = level_out.parent if level_out else None
+    exclude = None if out_dir is None or _inside(folder, out_dir.resolve()) else out_dir
+    elements = collect_level_dir(level, folder, exclude)
+    summary, results = run_elements(level, elements, out_dir=level_out, kind=kind, mock=mock, write_csv=True)
+    try:
+        score = scoring.score_level(level, results, folder)
+    except Exception as exc:
+        logger.exception("scoring level %s failed", level)
+        score = {"available": False, "reason": f"scoring failed: {type(exc).__name__}", "mock": mock}
+    if score is not None:
+        print(scoring.format_table(level, score), file=sys.stderr)
+        if level_out is not None:
+            (level_out / "score.json").write_text(dump_json(score) + "\n", encoding="utf-8")
+    return {
+        "n_elements": summary.n_elements,
+        "by_status": {k.value: v for k, v in sorted(summary.by_status.items())},
+        "score": _score_headline(score),
+        "error": None,
+    }
+
+
+def run_all(root: Path, *, out_dir: Path | None, kind: InspectionKind, mock: bool) -> int:
+    """Run every existing ``<root>/lN`` folder; a failing level never stops the others. Exit code."""
+    folders = {lv: root / f"l{lv}" for lv in ALL_LEVELS if (root / f"l{lv}").is_dir()}
+    if not folders:
+        print(f"error: no l1/l2/l3/l5 folder in {root}", file=sys.stderr)
+        return 2
+    levels: dict[str, object] = {}
+    for level, folder in folders.items():
+        try:
+            levels[f"l{level}"] = _run_level_dir(
+                level, folder, out_dir / f"l{level}" if out_dir else None, kind, mock
+            )
+        except Exception as exc:
+            logger.exception("level %s failed", level)
+            levels[f"l{level}"] = {"error": f"{type(exc).__name__}: {exc}"}
+    if out_dir is not None:
+        out_dir.mkdir(parents=True, exist_ok=True)
+        payload = {"schema_version": SCHEMA_VERSION, "levels": levels, "mock": mock}
+        (out_dir / "summary.json").write_text(dump_json(payload) + "\n", encoding="utf-8")
+    return 0
 
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="python -m rodi.cli", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
     )
-    parser.add_argument("level", choices=["1", "2", "3", "5", "schema"])
-    parser.add_argument("inputs", nargs="*", help="codes (L1), images/folders (L2/L3), videos (L5)")
+    parser.add_argument("level", choices=["1", "2", "3", "5", "all", "schema"])
+    parser.add_argument(
+        "inputs", nargs="*", help="codes (L1), images/folders (L2/L3), videos (L5), the test-set root (all)"
+    )
     parser.add_argument("--out", type=Path, default=None, help="folder for <element_id>.json + summary.json")
     parser.add_argument(
         "--group",
@@ -338,6 +486,12 @@ def main(argv: Sequence[str] | None = None) -> int:
     if not args.inputs:
         print("error: no inputs given", file=sys.stderr)
         return 2
+    if args.level == "all":
+        root = Path(args.inputs[0])
+        if len(args.inputs) != 1 or not root.is_dir():
+            print("error: `all` takes exactly one existing test-set folder", file=sys.stderr)
+            return 2
+        return run_all(root, out_dir=args.out, kind=InspectionKind(args.kind), mock=args.mock)
     level = LEVELS[args.level]
     summary = run(
         level, args.inputs, out_dir=args.out, group=args.group, kind=InspectionKind(args.kind), mock=args.mock
