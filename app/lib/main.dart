@@ -1,12 +1,16 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import 'src/api/rodi_api.dart';
 import 'src/capture/camera_capture_service.dart';
 import 'src/capture/image_processor.dart';
 import 'src/capture/quality_gate.dart';
+import 'src/report/sharer.dart';
 import 'src/l10n/strings.dart';
 import 'src/screens/capture_screen.dart';
 import 'src/screens/connection_screen.dart';
+import 'src/screens/report_screen.dart';
 import 'src/screens/review_screen.dart';
 import 'src/screens/vehicle_screen.dart';
 import 'src/screens/video_screen.dart';
@@ -41,6 +45,9 @@ class RodiVisionApp extends StatefulWidget {
     this.apiFactory = _httpApi,
     this.controllerFactory = _realController,
     this.videoMaxDuration,
+    this.sharer = const SharePlusSharer(),
+    this.stagePdf = stagePdfInTemp,
+    this.clearStaged = clearStagedPdfs,
   });
 
   final RodiApiFactory apiFactory;
@@ -48,6 +55,13 @@ class RodiVisionApp extends StatefulWidget {
 
   /// Test hook; null keeps the 90 s production limit.
   final Duration? videoMaxDuration;
+
+  /// Share sheet and temp-file writer for the report PDF (fakes in tests).
+  final Sharer sharer;
+  final PdfStager stagePdf;
+
+  /// Deletes staged PDFs on "Nueva inspección".
+  final PdfCleaner clearStaged;
 
   @override
   State<RodiVisionApp> createState() => _RodiVisionAppState();
@@ -206,9 +220,31 @@ class _RodiVisionAppState extends State<RodiVisionApp> {
     }
   }
 
-  /// "Finalizar": back to the start of the stack and ready for the next check-in (the L4 report comes in M2).
+  /// "Finalizar": show the customer report first; "Nueva inspección" then returns to a fresh vehicle screen.
   void _finalize(InspectionController controller) {
+    final id = controller.inspectionId;
+    if (id == null) {
+      _startNext(controller);
+      return;
+    }
+    // _inProgress stays true: back to review and a new car must still prompt. Only _startNext clears it.
+    _nav.push(
+      MaterialPageRoute<void>(
+        builder: (_) => ReportScreen(
+          api: controller.api,
+          inspectionId: id,
+          sharer: widget.sharer,
+          stagePdf: widget.stagePdf,
+          onNewInspection: () => _startNext(controller),
+        ),
+      ),
+    );
+  }
+
+  /// Back to the start of the stack and ready for the next check-in.
+  void _startNext(InspectionController controller) {
     _inProgress = false;
+    unawaited(widget.clearStaged().catchError((Object _) {}));
     _nav.popUntil((route) => route.isFirst);
     _openVehicle(controller);
   }

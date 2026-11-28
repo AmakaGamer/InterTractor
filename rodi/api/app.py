@@ -20,6 +20,7 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from rodi.api.errors import error_response, register_error_handlers
 from rodi.api.jobs import JobRegistry
+from rodi.api.report_routes import router as report_router
 from rodi.api.routes import router
 from rodi.api.settings import ApiSettings, get_settings
 from rodi.api.store import (
@@ -162,6 +163,7 @@ def create_app(
     register_error_handlers(app)
     _register_store_handlers(app)
     app.include_router(router)
+    app.include_router(report_router)
 
     @app.get("/health", response_model=HealthResponse)
     async def health(request: Request) -> HealthResponse:
