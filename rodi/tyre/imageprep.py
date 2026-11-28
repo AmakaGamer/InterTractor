@@ -64,6 +64,7 @@ _heif_registered = False
 
 
 class ViewSet(enum.StrEnum):
+    OVERVIEW = "overview"  # the downscaled whole photo only (cheapest; L2 eval variant)
     OVERVIEW_TILES = "overview_tiles"
     ENHANCED = "enhanced"  # same geometry, CLAHE applied: the decorrelated re-read
     SHARPENED = "sharpened"  # same geometry, greyscale + unsharp mask: the third, tie-breaking read
@@ -282,12 +283,14 @@ def tile_boxes(width_px: int, height_px: int) -> list[tuple[int, int, int, int]]
 def build_views(prepared: PreparedImage, view_set: ViewSet = ViewSet.OVERVIEW_TILES) -> list[ImageInput]:
     """Overview first, then (only if the source long edge >= 1600 px) four full-res tiles TL, TR, BL, BR.
 
+    ``OVERVIEW`` is the overview alone (no tiles, no filter).
+
     ``ENHANCED`` applies CLAHE and ``SHARPENED`` greyscale + unsharp mask to every view, so each of the three
     view sets of one image has different bytes (a repeated request would only hit the cache and fake a vote).
     """
     img = prepared.pixels
     views = [_fit(img, VIEW_LONG_EDGE_PX)]
-    if max(img.size) >= VIEW_LONG_EDGE_PX:
+    if view_set is not ViewSet.OVERVIEW and max(img.size) >= VIEW_LONG_EDGE_PX:
         views.extend(_fit(img.crop(box), VIEW_LONG_EDGE_PX) for box in tile_boxes(*img.size))
     if view_set is ViewSet.ENHANCED:
         views = [_clahe(v) for v in views]

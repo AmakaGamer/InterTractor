@@ -216,9 +216,23 @@ def test_oversized_header_is_rejected_before_decoding(monkeypatch: pytest.Monkey
         prepare_bytes(buf.getvalue(), name="bomb.png")
 
 
-def test_three_view_sets_of_one_image_have_pairwise_different_bytes() -> None:
+def test_the_view_sets_of_one_read_chain_have_pairwise_different_bytes() -> None:
+    """Every strategy's reads (first view set, CLAHE re-read, sharpened tie-break) send different bytes.
+
+    OVERVIEW and OVERVIEW_TILES may coincide below the tile threshold: they are alternative first reads,
+    never sent in the same chain.
+    """
+    from rodi.tyre.sidewall import STRATEGIES
+
     for size in ((1200, 900), (2400, 1800)):  # below and above the tile threshold
         p = _prep(dg.make_sidewall(size))
-        sets = [tuple(v.data for v in build_views(p, vs)) for vs in ViewSet]
-        assert len(set(sets)) == len(sets) == 3
-        assert sets == [tuple(v.data for v in build_views(p, vs)) for vs in ViewSet]  # deterministic
+        for strategy in STRATEGIES.values():
+            chain = (strategy.first, ViewSet.ENHANCED, ViewSet.SHARPENED)
+            sets = [tuple(v.data for v in build_views(p, vs)) for vs in chain]
+            assert len(set(sets)) == 3
+            assert sets == [tuple(v.data for v in build_views(p, vs)) for vs in chain]  # deterministic
+
+
+def test_overview_alone_drops_the_tiles_of_a_large_photo() -> None:
+    p = _prep(dg.make_sidewall((2400, 1800)))
+    assert len(build_views(p, ViewSet.OVERVIEW)) == 1 and len(build_views(p, ViewSet.OVERVIEW_TILES)) == 5
