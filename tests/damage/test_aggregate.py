@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import dataclasses
 
+import pytest
 from hypothesis import given
 from hypothesis import strategies as st
 
@@ -30,6 +31,7 @@ from rodi.damage.aggregate import (
     score,
 )
 from rodi.damage.vlm_schema import Condition, DamageDetail, Verdict
+from rodi.errors import ContractError
 
 
 def cand(
@@ -386,3 +388,87 @@ def test_merge_is_deterministic_idempotent_and_loses_no_candidate() -> None:
     assert len({c.ref for c in first}) == len(first)
     merged = sorted((c for cl in first for c in cl.candidates), key=repr)
     assert merged == sorted(cands, key=repr)
+
+
+# --- E3a review fixes: regression tests ----------------------------------------------------------------------
+
+
+def _bumper(times_s: list[float], side: Side, x: float = 0.5, **kw: object) -> list[Candidate]:
+    return [at(cand(t, part=CarPart.REAR_BUMPER, side=side, **kw), x) for t in times_s]  # type: ignore[arg-type]
+
+
+def test_v3_uses_the_closest_observation_gap_not_the_span() -> None:
+    cands = [
+        *_bumper([10.0, 11.0, 90.0, 91.0], Side.LEFT),
+        *_bumper([50.0, 51.0], Side.RIGHT),
+    ]
+    assert len(cluster(cands)) == 2
+
+
+def test_clean_zones_exclude_the_side_absorbed_by_a_v3_merge() -> None:
+    cls = cluster([*_bumper([30.0, 31.0], Side.LEFT), *_bumper([32.0, 33.0], Side.RIGHT)])
+    assert len(cls) == 1
+    vis = {
+        (CarPart.REAR_BUMPER, s): [(float(t), 0.9) for t in range(28, 36)]
+        for s in (Side.LEFT, Side.RIGHT, Side.CENTRE)
+    }
+    clean, unseen = clean_and_unseen_zones(vis, cls)
+    touched = {(z.part, z.side) for z in (*clean, *unseen)}
+    assert (CarPart.REAR_BUMPER, Side.LEFT) not in touched
+    assert (CarPart.REAR_BUMPER, Side.RIGHT) not in touched
+
+
+def test_clean_zones_exclude_the_part_absorbed_by_a_v2_merge() -> None:
+    cls = cluster(_pair())
+    assert [c.part for c in cls] == [CarPart.REAR_BUMPER]
+    vis = {(CarPart.REAR_WING, Side.RIGHT): [(float(t), 0.9) for t in range(0, 6)]}
+    clean, unseen = clean_and_unseen_zones(vis, cls)
+    assert all(z.part is not CarPart.REAR_WING or z.side is not Side.RIGHT for z in (*clean, *unseen))
+
+
+def test_v3_blocks_two_spots_in_the_same_frames_even_on_different_sides() -> None:
+    left = [at(cand(float(t), frame_index=t, part=CarPart.REAR_BUMPER, side=Side.LEFT), 0.25) for t in (1, 2)]
+    centre = [
+        at(cand(float(t), frame_index=t, part=CarPart.REAR_BUMPER, side=Side.CENTRE), 0.45) for t in (1, 2)
+    ]
+    assert len(cluster([*left, *centre])) == 2
+
+
+def test_v3_makes_no_chain_merges() -> None:
+    cands = [
+        *_bumper([0.0, 1.0], Side.LEFT),
+        *_bumper([2.5, 3.5], Side.CENTRE),
+        *_bumper([5.0, 6.0], Side.RIGHT),
+    ]
+    out = cluster(cands)
+    assert len(out) == 2
+    assert sorted(len(c.candidates) for c in out) == [2, 4]
+
+
+def test_v2_merged_item_is_never_confirmed_and_flags_the_part() -> None:
+    (merged,) = cluster(_pair())
+    assert merged.part_doubt
+    (assessed,) = assess([merged], {}, _verified(merged.ref))
+    assert assessed.decision is not Decision.CONFIRMED
+    (item,) = build_items([merged], {}, _verified(merged.ref))
+    assert item.status is DamageStatus.PENDING_VERIFICATION
+    assert any(f.message == "pieza por confirmar" for f in item.flags)
+
+
+def test_duplicate_refs_are_a_contract_error_not_a_silent_merge() -> None:
+    one = cluster(_bumper([1.0, 2.0], Side.LEFT))[0]
+    with pytest.raises(ContractError):
+        merge_split_clusters([one, dataclasses.replace(one)])
+
+
+def test_merge_result_does_not_depend_on_input_order() -> None:
+    cands = [
+        *_bumper([0.0, 1.0], Side.LEFT),
+        *_bumper([2.5, 3.5], Side.CENTRE),
+        *_bumper([5.0, 6.0], Side.RIGHT),
+        *[dataclasses.replace(c, t_s=c.t_s + 30.0, frame_index=c.frame_index + 300) for c in _pair()],
+    ]
+    base = cluster(cands)
+    clusters = cluster(cands)
+    for order in (list(reversed(clusters)), clusters[1:] + clusters[:1]):
+        assert merge_split_clusters(order) == base

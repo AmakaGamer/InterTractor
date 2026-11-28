@@ -410,7 +410,8 @@ def cache_only_mode() -> Iterator[Counter[str]]:
     ``CachedVisionClient._call_validated`` (reached only after a cache miss) raises; the fallback client's
     circuit breaker is disabled so replay does not depend on call order; ``FallbackVisionClient.generate_structured``
     is wrapped to count calls where both providers missed. Yields a counter: ``misses`` (any provider cache miss,
-    including ones the fallback then answered) and ``unanswered`` (every provider failed).
+    including ones the fallback then answered), ``unanswered`` (every provider failed; only counted when a
+    fallback client was used, see ``fallback_client_calls``).
     """
     from rodi.llm import CachedVisionClient, FallbackVisionClient
 
@@ -427,6 +428,7 @@ def cache_only_mode() -> Iterator[Counter[str]]:
         return None
 
     def counting_generate(self: Any, *args: Any, **kwargs: Any) -> Any:
+        stats["fallback_client_calls"] += 1
         try:
             return original_generate(self, *args, **kwargs)
         except ExternalServiceError:
@@ -617,10 +619,13 @@ def main(argv: Sequence[str] | None = None, *, analyse: Callable[..., Walkaround
                 failed = run_engine(gt, cars, args.dataset_dir, pred_dir, analyse)
             print(f"ran {len(cars)} videos -> {pred_dir} ({len(failed)} failed)")
             if args.cache_only:
-                print(
-                    f"cache misses: {cache_stats['misses']} (unanswered by any provider: "
-                    f"{cache_stats['unanswered']})"
+                # without a fallback client every miss is unanswered (nobody else to ask)
+                unanswered = (
+                    cache_stats["unanswered"]
+                    if cache_stats["fallback_client_calls"]
+                    else cache_stats["misses"]
                 )
+                print(f"cache misses: {cache_stats['misses']} (unanswered by any provider: {unanswered})")
         if pred_dir is None:
             raise EvalInputError("give --pred-dir DIR (saved results) or --run")
         scores, missing = score_pred_dir(gt, cars, pred_dir)
