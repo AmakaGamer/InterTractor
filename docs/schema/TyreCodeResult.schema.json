@@ -1,0 +1,679 @@
+{
+  "$defs": {
+    "Construction": {
+      "enum": [
+        "R",
+        "D",
+        "B"
+      ],
+      "title": "Construction",
+      "type": "string"
+    },
+    "DotCode": {
+      "additionalProperties": false,
+      "description": "DOT/TIN. Only week+year are needed for age; the rest is informative.",
+      "properties": {
+        "age_years": {
+          "anyOf": [
+            {
+              "minimum": 0.0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Age Years"
+        },
+        "options_code": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Options Code"
+        },
+        "plant_code": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Plant Code"
+        },
+        "raw": {
+          "title": "Raw",
+          "type": "string"
+        },
+        "reference_date": {
+          "anyOf": [
+            {
+              "format": "date",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Date used to compute age_years.",
+          "title": "Reference Date"
+        },
+        "size_code": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Size Code"
+        },
+        "week": {
+          "anyOf": [
+            {
+              "maximum": 53,
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Week"
+        },
+        "year": {
+          "anyOf": [
+            {
+              "maximum": 2099,
+              "minimum": 2000,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "None for pre-2000 3-digit codes.",
+          "title": "Year"
+        }
+      },
+      "required": [
+        "raw"
+      ],
+      "title": "DotCode",
+      "type": "object"
+    },
+    "Flag": {
+      "additionalProperties": false,
+      "description": "One reason for doubt. ``field`` points at the affected field (e.g. ``\"dot.year\"``).",
+      "properties": {
+        "code": {
+          "$ref": "#/$defs/FlagCode"
+        },
+        "field": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Field"
+        },
+        "message": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Message"
+        }
+      },
+      "required": [
+        "code"
+      ],
+      "title": "Flag",
+      "type": "object"
+    },
+    "FlagCode": {
+      "enum": [
+        "blurry",
+        "underexposed",
+        "overexposed",
+        "glare",
+        "low_resolution",
+        "object_not_found",
+        "partial_view",
+        "occluded",
+        "dirty",
+        "wet",
+        "reference_not_found",
+        "ocr_correction",
+        "parse_ambiguous",
+        "field_missing",
+        "dot_ambiguous",
+        "reads_disagree",
+        "out_of_range",
+        "value_clamped",
+        "near_threshold",
+        "methods_disagree",
+        "uneven_wear",
+        "tyre_old",
+        "llm_failed",
+        "llm_refused",
+        "fallback_used",
+        "mock_data",
+        "other"
+      ],
+      "title": "FlagCode",
+      "type": "string"
+    },
+    "Meta": {
+      "additionalProperties": false,
+      "description": "Traceability. The only place where wall-clock timestamps may appear (keeps outputs diffable).",
+      "properties": {
+        "created_at": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Created At"
+        },
+        "elapsed_s": {
+          "anyOf": [
+            {
+              "minimum": 0.0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Elapsed S"
+        },
+        "extra": {
+          "additionalProperties": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "integer"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "title": "Extra",
+          "type": "object"
+        },
+        "input_sha256": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Input Sha256",
+          "type": "array"
+        },
+        "method": {
+          "description": "Which path produced the value, e.g. \"l1_parser\", \"vlm_sidewall\", \"mock\".",
+          "title": "Method",
+          "type": "string"
+        },
+        "model": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Model id when an AI model was used.",
+          "title": "Model"
+        },
+        "prompt_version": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Prompt Version"
+        }
+      },
+      "required": [
+        "method"
+      ],
+      "title": "Meta",
+      "type": "object"
+    },
+    "Origin": {
+      "enum": [
+        "auto",
+        "manual",
+        "mock"
+      ],
+      "title": "Origin",
+      "type": "string"
+    },
+    "Status": {
+      "enum": [
+        "ok",
+        "low_confidence",
+        "unmeasurable",
+        "error"
+      ],
+      "title": "Status",
+      "type": "string"
+    },
+    "TyreMarking": {
+      "description": "Extra sidewall markings (values = how they are printed). Extend additively.",
+      "enum": [
+        "XL",
+        "RF",
+        "RUNFLAT",
+        "M+S",
+        "3PMSF",
+        "TUBELESS",
+        "TT",
+        "RADIAL",
+        "REINFORCED",
+        "FR",
+        "EV"
+      ],
+      "title": "TyreMarking",
+      "type": "string"
+    },
+    "TyrePosition": {
+      "enum": [
+        "FL",
+        "FR",
+        "RL",
+        "RR",
+        "SPARE"
+      ],
+      "title": "TyrePosition",
+      "type": "string"
+    },
+    "TyreSpec": {
+      "additionalProperties": false,
+      "description": "Decoded sidewall size/service description, e.g. ``205/55 R16 91V`` + DOT.",
+      "properties": {
+        "aspect_ratio": {
+          "anyOf": [
+            {
+              "maximum": 110,
+              "minimum": 20,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Aspect Ratio"
+        },
+        "construction": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Construction"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "dot": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DotCode"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "load_index": {
+          "anyOf": [
+            {
+              "maximum": 279,
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Load Index"
+        },
+        "load_index_dual": {
+          "anyOf": [
+            {
+              "maximum": 279,
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Second index of \"104/102R\".",
+          "title": "Load Index Dual"
+        },
+        "load_kg": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Load Kg"
+        },
+        "load_kg_dual": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Load Kg Dual"
+        },
+        "markings": {
+          "items": {
+            "$ref": "#/$defs/TyreMarking"
+          },
+          "title": "Markings",
+          "type": "array"
+        },
+        "normalized": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Canonical form, e.g. \"205/55 R16 91V\".",
+          "title": "Normalized"
+        },
+        "raw": {
+          "description": "Input as received (L1 text) or as transcribed (L2).",
+          "title": "Raw",
+          "type": "string"
+        },
+        "rim_in": {
+          "anyOf": [
+            {
+              "maximum": 30,
+              "minimum": 8,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Rim In"
+        },
+        "speed_is_minimum": {
+          "default": false,
+          "description": "True for \"ZR\"/\"(Y)\": speed_kmh is a floor.",
+          "title": "Speed Is Minimum",
+          "type": "boolean"
+        },
+        "speed_kmh": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0,
+              "maximum": 500,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Speed Kmh"
+        },
+        "speed_symbol": {
+          "anyOf": [
+            {
+              "pattern": "^([A-Z]|A[1-8])$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Speed Symbol"
+        },
+        "vehicle_class": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/VehicleClass"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "width_mm": {
+          "anyOf": [
+            {
+              "maximum": 455,
+              "minimum": 95,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Width Mm"
+        },
+        "zr": {
+          "default": false,
+          "description": "\"ZR\" in the size: speed above 240 km/h.",
+          "title": "Zr",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "raw"
+      ],
+      "title": "TyreSpec",
+      "type": "object"
+    },
+    "VehicleClass": {
+      "enum": [
+        "P",
+        "LT",
+        "C",
+        "T"
+      ],
+      "title": "VehicleClass",
+      "type": "string"
+    }
+  },
+  "additionalProperties": false,
+  "description": "Output of L1 (text -> spec) and L2 (sidewall photo(s) -> spec). One per element.",
+  "properties": {
+    "confidence": {
+      "description": "0 = no evidence, 1 = certain.",
+      "maximum": 1.0,
+      "minimum": 0.0,
+      "title": "Confidence",
+      "type": "number"
+    },
+    "element_id": {
+      "description": "Stable, filename-safe id of one graded element (tyre, image, code, video).",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$",
+      "title": "Element Id",
+      "type": "string"
+    },
+    "field_confidence": {
+      "additionalProperties": {
+        "description": "0 = no evidence, 1 = certain.",
+        "maximum": 1.0,
+        "minimum": 0.0,
+        "type": "number"
+      },
+      "description": "Per-field confidence keyed by TyreSpec path, e.g. \"dot.year\".",
+      "title": "Field Confidence",
+      "type": "object"
+    },
+    "flags": {
+      "items": {
+        "$ref": "#/$defs/Flag"
+      },
+      "title": "Flags",
+      "type": "array"
+    },
+    "level": {
+      "enum": [
+        1,
+        2
+      ],
+      "title": "Level",
+      "type": "integer"
+    },
+    "meta": {
+      "$ref": "#/$defs/Meta"
+    },
+    "needs_verification": {
+      "default": false,
+      "title": "Needs Verification",
+      "type": "boolean"
+    },
+    "origin": {
+      "$ref": "#/$defs/Origin",
+      "default": "auto"
+    },
+    "position": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/TyrePosition"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "reason": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "Human-readable why; required if not ok.",
+      "title": "Reason"
+    },
+    "schema_version": {
+      "default": "1.0",
+      "title": "Schema Version",
+      "type": "string"
+    },
+    "source_files": {
+      "description": "Basenames only, never full paths.",
+      "items": {
+        "type": "string"
+      },
+      "title": "Source Files",
+      "type": "array"
+    },
+    "spec": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/TyreSpec"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "status": {
+      "$ref": "#/$defs/Status"
+    },
+    "transcription": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "L1: input text. L2: verbatim reading.",
+      "title": "Transcription"
+    }
+  },
+  "required": [
+    "status",
+    "confidence",
+    "meta",
+    "level",
+    "element_id"
+  ],
+  "title": "TyreCodeResult",
+  "type": "object"
+}

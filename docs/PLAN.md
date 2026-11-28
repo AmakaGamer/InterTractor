@@ -65,9 +65,9 @@ Rule of thumb from RODI: *one level done well beats five half-done* — if a lev
 ---
 
 ## Workstream A — Tyre data & 360°
-**Status:** not started · **Blockers:** —
-- [ ] M0: ask RODI open questions (see CLAUDE.md), record answers in DECISIONS
-- [ ] M0: `rodi/contracts.py` + mocks for every level; CLI skeleton returns mock JSON
+**Status:** M0 contract done (D-009, D-010, `docs/CONTRACT.md`) · **Blockers:** RODI staff absent → CLI I/O assumed (D-010)
+- [ ] M0: ask RODI open questions (see CLAUDE.md), record answers in DECISIONS — *staff absent; assumptions in D-010, ask when back*
+- [x] M0: `rodi/contracts.py` + mocks for every level; CLI skeleton returns mock JSON (+ `rodi/services.py` registry, JSON Schemas in `docs/schema/`)
 - [ ] M1: L1 parser (`205/55 R16 91V`, DOT `WWYY`, XL/ZR/M+S/LT…) + full load/speed tables + tests
 - [ ] M1: L2 v1 — sidewall photo → VLM → parse/validate with L1; collect a few sidewall photos with labels
 - [ ] M2: L5 frame sampling + blur filter + tiling

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from fastapi.testclient import TestClient
+
 from rodi.api.app import create_app
 from rodi.api.settings import ApiSettings
 

@@ -4,8 +4,8 @@
 [tool.ruff]
 line-length = 110
 target-version = "py311"
-src = ["rodi", "tests", "eval"]
-extend-exclude = ["data", "outputs", ".work", "app"]
+src = ["."]  # repo root: `rodi` is first-party
+extend-exclude = ["data", "outputs", ".work", "app", ".claude"]
 
 [tool.ruff.lint]
 select = ["E", "F", "W", "I", "B", "UP", "SIM", "C4", "RUF", "S", "PTH", "RET", "ARG", "T20"]
@@ -26,7 +26,7 @@ warn_unused_ignores = true
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-addopts = "-q --strict-markers -m 'not llm and not slow'"
+addopts = "-q --strict-markers --import-mode=importlib -m 'not llm and not slow'"  # importlib: same test filename allowed in several folders
 markers = [
   "slow: takes more than ~2 s; excluded by default (run with -m slow)",
   "llm: calls a real vision API and costs money; excluded by default (run with -m llm)",

@@ -1,0 +1,447 @@
+{
+  "$defs": {
+    "Flag": {
+      "additionalProperties": false,
+      "description": "One reason for doubt. ``field`` points at the affected field (e.g. ``\"dot.year\"``).",
+      "properties": {
+        "code": {
+          "$ref": "#/$defs/FlagCode"
+        },
+        "field": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Field"
+        },
+        "message": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Message"
+        }
+      },
+      "required": [
+        "code"
+      ],
+      "title": "Flag",
+      "type": "object"
+    },
+    "FlagCode": {
+      "enum": [
+        "blurry",
+        "underexposed",
+        "overexposed",
+        "glare",
+        "low_resolution",
+        "object_not_found",
+        "partial_view",
+        "occluded",
+        "dirty",
+        "wet",
+        "reference_not_found",
+        "ocr_correction",
+        "parse_ambiguous",
+        "field_missing",
+        "dot_ambiguous",
+        "reads_disagree",
+        "out_of_range",
+        "value_clamped",
+        "near_threshold",
+        "methods_disagree",
+        "uneven_wear",
+        "tyre_old",
+        "llm_failed",
+        "llm_refused",
+        "fallback_used",
+        "mock_data",
+        "other"
+      ],
+      "title": "FlagCode",
+      "type": "string"
+    },
+    "Meta": {
+      "additionalProperties": false,
+      "description": "Traceability. The only place where wall-clock timestamps may appear (keeps outputs diffable).",
+      "properties": {
+        "created_at": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Created At"
+        },
+        "elapsed_s": {
+          "anyOf": [
+            {
+              "minimum": 0.0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Elapsed S"
+        },
+        "extra": {
+          "additionalProperties": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "integer"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "title": "Extra",
+          "type": "object"
+        },
+        "input_sha256": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Input Sha256",
+          "type": "array"
+        },
+        "method": {
+          "description": "Which path produced the value, e.g. \"l1_parser\", \"vlm_sidewall\", \"mock\".",
+          "title": "Method",
+          "type": "string"
+        },
+        "model": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Model id when an AI model was used.",
+          "title": "Model"
+        },
+        "prompt_version": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Prompt Version"
+        }
+      },
+      "required": [
+        "method"
+      ],
+      "title": "Meta",
+      "type": "object"
+    },
+    "Origin": {
+      "enum": [
+        "auto",
+        "manual",
+        "mock"
+      ],
+      "title": "Origin",
+      "type": "string"
+    },
+    "Status": {
+      "enum": [
+        "ok",
+        "low_confidence",
+        "unmeasurable",
+        "error"
+      ],
+      "title": "Status",
+      "type": "string"
+    },
+    "TreadCategory": {
+      "enum": [
+        "illegal",
+        "change",
+        "plan",
+        "ok"
+      ],
+      "title": "TreadCategory",
+      "type": "string"
+    },
+    "TreadZone": {
+      "description": "Across the tread width. inner = towards the car's centre when mounted (definition in capture protocol).",
+      "enum": [
+        "inner",
+        "centre",
+        "outer"
+      ],
+      "title": "TreadZone",
+      "type": "string"
+    },
+    "TyrePosition": {
+      "enum": [
+        "FL",
+        "FR",
+        "RL",
+        "RR",
+        "SPARE"
+      ],
+      "title": "TyrePosition",
+      "type": "string"
+    },
+    "WearPattern": {
+      "enum": [
+        "even",
+        "inner_edge",
+        "outer_edge",
+        "both_edges",
+        "centre",
+        "unknown"
+      ],
+      "title": "WearPattern",
+      "type": "string"
+    },
+    "ZoneDepth": {
+      "additionalProperties": false,
+      "description": "One zone. Measured zones need an uncertainty (> 0); it is rounded UP to 0.1 mm.",
+      "properties": {
+        "category": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/TreadCategory"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Derived from depth_mm."
+        },
+        "confidence": {
+          "description": "0 = no evidence, 1 = certain.",
+          "maximum": 1.0,
+          "minimum": 0.0,
+          "title": "Confidence",
+          "type": "number"
+        },
+        "depth_mm": {
+          "anyOf": [
+            {
+              "maximum": 20.0,
+              "minimum": 0.0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Depth Mm"
+        },
+        "flags": {
+          "items": {
+            "$ref": "#/$defs/Flag"
+          },
+          "title": "Flags",
+          "type": "array"
+        },
+        "status": {
+          "$ref": "#/$defs/Status"
+        },
+        "uncertainty_mm": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0.0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Half-width of the ~90% interval around depth_mm.",
+          "title": "Uncertainty Mm"
+        },
+        "zone": {
+          "$ref": "#/$defs/TreadZone"
+        }
+      },
+      "required": [
+        "zone",
+        "confidence",
+        "status"
+      ],
+      "title": "ZoneDepth",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "description": "Output of L3: one per tyre, three zones (0.1 mm).\n\nInvariants: ``ok`` means all three zones are ``ok``; ``needs_verification`` must be true when any zone is\nlow-confidence/unmeasured or near a threshold; ``category`` only when all three zones are measured.",
+  "properties": {
+    "category": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/TreadCategory"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "Derived from min_mm; None unless all three zones are measured."
+    },
+    "confidence": {
+      "description": "0 = no evidence, 1 = certain.",
+      "maximum": 1.0,
+      "minimum": 0.0,
+      "title": "Confidence",
+      "type": "number"
+    },
+    "element_id": {
+      "description": "Stable, filename-safe id of one graded element (tyre, image, code, video).",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$",
+      "title": "Element Id",
+      "type": "string"
+    },
+    "flags": {
+      "items": {
+        "$ref": "#/$defs/Flag"
+      },
+      "title": "Flags",
+      "type": "array"
+    },
+    "level": {
+      "const": 3,
+      "default": 3,
+      "title": "Level",
+      "type": "integer"
+    },
+    "mean_mm": {
+      "anyOf": [
+        {
+          "type": "number"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "Derived: mean of measured zones.",
+      "title": "Mean Mm"
+    },
+    "meta": {
+      "$ref": "#/$defs/Meta"
+    },
+    "min_mm": {
+      "anyOf": [
+        {
+          "type": "number"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "Derived: min of measured zones.",
+      "title": "Min Mm"
+    },
+    "needs_verification": {
+      "default": false,
+      "title": "Needs Verification",
+      "type": "boolean"
+    },
+    "origin": {
+      "$ref": "#/$defs/Origin",
+      "default": "auto"
+    },
+    "position": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/TyrePosition"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "reason": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "Human-readable why; required if not ok.",
+      "title": "Reason"
+    },
+    "schema_version": {
+      "default": "1.0",
+      "title": "Schema Version",
+      "type": "string"
+    },
+    "source_files": {
+      "description": "Basenames only.",
+      "items": {
+        "type": "string"
+      },
+      "title": "Source Files",
+      "type": "array"
+    },
+    "status": {
+      "$ref": "#/$defs/Status"
+    },
+    "wear": {
+      "$ref": "#/$defs/WearPattern",
+      "default": "unknown",
+      "description": "Derived from the zone depths."
+    },
+    "zones": {
+      "items": {
+        "$ref": "#/$defs/ZoneDepth"
+      },
+      "title": "Zones",
+      "type": "array"
+    }
+  },
+  "required": [
+    "status",
+    "confidence",
+    "meta",
+    "element_id"
+  ],
+  "title": "TreadResult",
+  "type": "object"
+}

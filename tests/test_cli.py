@@ -1,0 +1,203 @@
+"""Correction script behaviour (D-010): one JSON per element, never crash, deterministic."""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import pytest
+
+from rodi import cli
+from rodi import services as services_mod
+from rodi.contracts import PUBLIC_MODELS, TreadResult, TyrePosition
+from rodi.errors import RodiError
+from rodi.services import get_services
+
+
+def run_cli(argv: list[str], capsys: pytest.CaptureFixture[str]) -> tuple[int, list[dict[str, object]]]:
+    code = cli.main(argv)
+    out = capsys.readouterr().out
+    return code, [json.loads(line) for line in out.splitlines() if line.strip()]
+
+
+def touch(path: Path) -> Path:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(b"not really an image")
+    return path
+
+
+def test_level1_one_json_per_code_and_txt_lines(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    codes = tmp_path / "codes.txt"
+    codes.write_text("205/55 R16 91V\n\n225/45ZR17 94Y\n", encoding="utf-8")
+    code, rows = run_cli(["1", "195/65 R15 91H", str(codes), "--mock"], capsys)
+    assert code == 0
+    assert [r["element_id"] for r in rows] == ["code_001", "codes_001", "codes_003"]
+    assert rows[1]["transcription"] == "205/55 R16 91V"
+
+
+def test_level3_groups_folders_and_filename_prefixes(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    touch(tmp_path / "car" / "FL" / "1.jpg")
+    touch(tmp_path / "car" / "FL" / "2.jpg")
+    touch(tmp_path / "car" / "FR" / "1.jpg")
+    loose = [touch(tmp_path / "RR_1.jpg"), touch(tmp_path / "RR_2.jpg")]
+    code, rows = run_cli(["3", str(tmp_path / "car"), *map(str, loose), "--mock"], capsys)
+    assert code == 0
+    assert {r["element_id"]: r["source_files"] for r in rows} == {
+        "FL": ["1.jpg", "2.jpg"],
+        "FR": ["1.jpg"],
+        "RR": ["RR_1.jpg", "RR_2.jpg"],
+    }
+    assert all(TreadResult.model_validate(r) for r in rows)
+
+
+def test_out_dir_gets_one_file_per_element_plus_summary(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    touch(tmp_path / "in" / "a.jpg")
+    touch(tmp_path / "in" / "b.png")
+    code, rows = run_cli(["2", str(tmp_path / "in"), "--out", str(tmp_path / "out"), "--mock"], capsys)
+    assert code == 0
+    assert sorted(p.name for p in (tmp_path / "out").iterdir()) == ["a.json", "b.json", "summary.json"]
+    summary = json.loads((tmp_path / "out" / "summary.json").read_text())
+    assert summary["n_elements"] == len(rows) == 2
+
+
+def test_one_crashing_element_does_not_stop_the_run(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    real = get_services(use_mocks=True)
+
+    def boom(images: object, *, element_id: str, position: object = None) -> TreadResult:
+        if element_id == "bad":
+            raise RuntimeError("decoder exploded")
+        return real.measure_tread(images, element_id=element_id, position=position)  # type: ignore[arg-type]
+
+    patched = real.__class__(**{**real.__dict__, "measure_tread": boom, "mocked": frozenset()})
+    monkeypatch.setattr(cli, "get_services", lambda use_mocks=None: patched)
+    code, rows = run_cli(["3", str(touch(tmp_path / "bad.jpg")), str(touch(tmp_path / "good.jpg"))], capsys)
+    assert code == 0
+    by_id = {r["element_id"]: r for r in rows}
+    assert by_id["bad"]["status"] == "error"
+    assert "decoder exploded" in str(by_id["bad"]["reason"])
+    assert by_id["good"]["status"] == "ok"
+
+
+def test_output_is_deterministic(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    img = str(touch(tmp_path / "FL_1.jpg"))
+    first = run_cli(["3", img, "--mock"], capsys)
+    second = run_cli(["3", img, "--mock"], capsys)
+    assert first == second
+
+
+def test_missing_inputs_is_an_invocation_error(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    assert cli.main(["3"]) == 2
+    assert cli.main(["3", str(tmp_path / "nope.jpg")]) == 2
+
+
+def test_duplicate_element_ids_are_suffixed(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    a, b = touch(tmp_path / "x" / "img.jpg"), touch(tmp_path / "y" / "img.jpg")
+    _, rows = run_cli(["2", str(a), str(b), "--mock"], capsys)
+    assert [r["element_id"] for r in rows] == ["img", "img_2"]
+
+
+@pytest.mark.parametrize(
+    ("element_id", "expected"),
+    [("car1_FL", TyrePosition.FL), ("rr", TyrePosition.RR), ("front", None), ("FLAT", None)],
+)
+def test_position_is_inferred_from_element_id(element_id: str, expected: TyrePosition | None) -> None:
+    assert cli.infer_position(element_id) == expected
+
+
+def test_safe_id_strips_path_characters() -> None:
+    assert cli.safe_id("../My Photo (1)") == "My_Photo_1"
+    assert cli.safe_id("///") == "element"
+
+
+def test_schema_export_writes_every_public_model(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    assert cli.main(["schema", "--out", str(tmp_path)]) == 0
+    assert len(list(tmp_path.glob("*.schema.json"))) == len(PUBLIC_MODELS)
+
+
+def test_services_fall_back_to_mocks_only_when_the_module_does_not_exist(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def fake_import(name: str) -> object:
+        if name == "rodi.tread":
+            raise ModuleNotFoundError("No module named 'cv2'", name="cv2")  # broken real module
+        raise ModuleNotFoundError(f"No module named {name!r}", name=name)  # module not written yet
+
+    monkeypatch.setattr(services_mod.importlib, "import_module", fake_import)
+    services = get_services(use_mocks=False)
+    assert "parse_tyre_code" in services.mocked
+    assert "measure_tread" not in services.mocked
+    with pytest.raises(RodiError, match="cv2"):
+        services.measure_tread([], element_id="FL")
+
+
+def test_unimplemented_level_without_mock_gives_errors_not_fake_values(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(cli, "get_services", lambda use_mocks=None: get_services(use_mocks=True))
+    code, rows = run_cli(["3", str(touch(tmp_path / "FL_1.jpg"))], capsys)
+    assert code == 0
+    assert rows[0]["status"] == "error"
+    assert "not implemented" in str(rows[0]["reason"])
+
+
+def ids_for(level: str, inputs: list[Path], capsys: pytest.CaptureFixture[str]) -> dict[str, list[str]]:
+    _, rows = run_cli([level, *map(str, inputs), "--mock"], capsys)
+    return {str(r["element_id"]): list(r["source_files"]) for r in rows}  # type: ignore[call-overload]
+
+
+def test_l3_flat_folder_is_grouped_by_prefix(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    for name in ["FL_1.jpg", "FL_2.jpg", "FR_1.jpg", "RL_inner.jpg", "RL_centre.jpg", "RL_outer.jpg"]:
+        touch(tmp_path / "set" / name)
+    assert ids_for("3", [tmp_path / "set"], capsys) == {
+        "FL": ["FL_1.jpg", "FL_2.jpg"],
+        "FR": ["FR_1.jpg"],
+        "RL": ["RL_centre.jpg", "RL_inner.jpg", "RL_outer.jpg"],
+    }
+
+
+def test_l3_numbered_tyres_are_not_merged(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    for i in range(1, 6):
+        touch(tmp_path / "set" / f"tyre_{i:02d}.jpg")
+    assert len(ids_for("3", [tmp_path / "set"], capsys)) == 5
+
+
+def test_l3_nested_folders_join_the_path(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    for car in ("car1", "car2"):
+        touch(tmp_path / "set" / car / "FL" / "1.jpg")
+    touch(tmp_path / "set" / "car1" / "FL" / "._1.jpg")  # macOS AppleDouble junk
+    touch(tmp_path / "set" / ".hidden" / "x.jpg")
+    assert ids_for("3", [tmp_path / "set"], capsys) == {"car1_FL": ["1.jpg"], "car2_FL": ["1.jpg"]}
+
+
+def test_dedupe_never_reuses_an_existing_id(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    files = [
+        touch(tmp_path / "a" / "FL.jpg"),
+        touch(tmp_path / "a" / "FL_2.jpg"),
+        touch(tmp_path / "b" / "FL.jpg"),
+    ]
+    assert list(ids_for("2", files, capsys)) == ["FL", "FL_2", "FL_3"]
+
+
+def test_l1_txt_with_bom_or_latin1_does_not_crash(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    bom = tmp_path / "bom.txt"
+    bom.write_bytes("\ufeff205/55R16 91V\n".encode())
+    latin = tmp_path / "latin.txt"
+    latin.write_bytes("195/65 R15 91H \xe9\n".encode("latin-1"))
+    code, rows = run_cli(["1", str(bom), str(latin), "--mock"], capsys)
+    assert code == 0
+    assert rows[0]["transcription"] == "205/55R16 91V"
+    assert len(rows) == 2
+
+
+def test_committed_json_schemas_are_up_to_date(tmp_path: Path) -> None:
+    """docs/schema/ feeds the Flutter app; regenerate with `python -m rodi.cli schema` after a contract change."""
+    committed = Path(__file__).resolve().parents[1] / "docs" / "schema"
+    cli.export_schemas(tmp_path)
+    for fresh in tmp_path.iterdir():
+        assert (committed / fresh.name).read_text() == fresh.read_text(), f"{fresh.name} is stale"

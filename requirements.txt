@@ -1,8 +1,14 @@
-# InterTractor runtime dependencies (dev tools live in requirements-dev.txt)
-
-# API (slot C, D-001)
-fastapi>=0.115
-uvicorn[standard]>=0.30
-pydantic>=2.7
-pydantic-settings>=2.3
-python-multipart>=0.0.9
+# Runtime dependencies (pinned to the versions tested on Python 3.11+; dev tools in requirements-dev.txt).
+pydantic==2.14.4
+pydantic-settings==2.16.3
+numpy==2.5.5
+opencv-python-headless==5.1.0.95
+pillow==13.0.0
+pillow-heif==1.9.0
+# API (C)
+fastapi==0.165.0
+uvicorn[standard]==0.55.0
+python-multipart==0.0.34
+# Vision models (D-002); only imported inside rodi/llm.py
+google-genai==3.6.1
+openai==3.60.0

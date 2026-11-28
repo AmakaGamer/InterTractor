@@ -1,0 +1,745 @@
+{
+  "$defs": {
+    "BBox": {
+      "additionalProperties": false,
+      "description": "Normalised to the frame: (0,0) top-left, w/h fractions of width/height.",
+      "properties": {
+        "h": {
+          "exclusiveMinimum": 0.0,
+          "maximum": 1.0,
+          "title": "H",
+          "type": "number"
+        },
+        "w": {
+          "exclusiveMinimum": 0.0,
+          "maximum": 1.0,
+          "title": "W",
+          "type": "number"
+        },
+        "x": {
+          "maximum": 1.0,
+          "minimum": 0.0,
+          "title": "X",
+          "type": "number"
+        },
+        "y": {
+          "maximum": 1.0,
+          "minimum": 0.0,
+          "title": "Y",
+          "type": "number"
+        }
+      },
+      "required": [
+        "x",
+        "y",
+        "w",
+        "h"
+      ],
+      "title": "BBox",
+      "type": "object"
+    },
+    "CarPart": {
+      "description": "Body parts matching RODI's \"Zona\" vocabulary (Spanish labels live in rodi/damage/zones.py).",
+      "enum": [
+        "front_bumper",
+        "rear_bumper",
+        "bonnet",
+        "roof",
+        "roof_edge",
+        "tailgate",
+        "front_wing",
+        "rear_wing",
+        "front_door",
+        "rear_door",
+        "sill",
+        "pillar",
+        "mirror",
+        "headlight",
+        "taillight",
+        "grille",
+        "windscreen",
+        "rear_window",
+        "side_window",
+        "front_wheel",
+        "rear_wheel",
+        "fuel_flap",
+        "other"
+      ],
+      "title": "CarPart",
+      "type": "string"
+    },
+    "CarZone": {
+      "additionalProperties": false,
+      "properties": {
+        "detail_es": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Free sub-location, e.g. \"esquina\", \"parte baja\".",
+          "title": "Detail Es"
+        },
+        "part": {
+          "$ref": "#/$defs/CarPart"
+        },
+        "side": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Side"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "part"
+      ],
+      "title": "CarZone",
+      "type": "object"
+    },
+    "DamageItem": {
+      "additionalProperties": false,
+      "properties": {
+        "confidence": {
+          "description": "0 = no evidence, 1 = certain.",
+          "maximum": 1.0,
+          "minimum": 0.0,
+          "title": "Confidence",
+          "type": "number"
+        },
+        "damage_id": {
+          "description": "Stable id within the inspection, e.g. 'd01'; survives renumbering.",
+          "title": "Damage Id",
+          "type": "string"
+        },
+        "damage_type": {
+          "$ref": "#/$defs/DamageType"
+        },
+        "description_es": {
+          "description": "Short customer-readable description (Spanish).",
+          "title": "Description Es",
+          "type": "string"
+        },
+        "diagram": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DiagramPoint"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "evidence": {
+          "description": "Best frame first.",
+          "items": {
+            "$ref": "#/$defs/Evidence"
+          },
+          "title": "Evidence",
+          "type": "array"
+        },
+        "flags": {
+          "items": {
+            "$ref": "#/$defs/Flag"
+          },
+          "title": "Flags",
+          "type": "array"
+        },
+        "number": {
+          "description": "Pin number shown on the diagram, list and PDF.",
+          "minimum": 1,
+          "title": "Number",
+          "type": "integer"
+        },
+        "origin": {
+          "$ref": "#/$defs/Origin",
+          "default": "auto"
+        },
+        "review": {
+          "$ref": "#/$defs/ReviewDecision",
+          "default": "unreviewed"
+        },
+        "review_note": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Review Note"
+        },
+        "seen": {
+          "description": "Where it is visible in the video.",
+          "items": {
+            "$ref": "#/$defs/TimeRange"
+          },
+          "title": "Seen",
+          "type": "array"
+        },
+        "seen_whole_video": {
+          "default": false,
+          "title": "Seen Whole Video",
+          "type": "boolean"
+        },
+        "severity": {
+          "$ref": "#/$defs/Severity",
+          "default": "unknown"
+        },
+        "status": {
+          "$ref": "#/$defs/DamageStatus"
+        },
+        "zone": {
+          "$ref": "#/$defs/CarZone"
+        }
+      },
+      "required": [
+        "damage_id",
+        "number",
+        "zone",
+        "damage_type",
+        "description_es",
+        "confidence",
+        "status"
+      ],
+      "title": "DamageItem",
+      "type": "object"
+    },
+    "DamageStatus": {
+      "description": "RODI's \"Estado\" column (D-006).",
+      "enum": [
+        "confirmed",
+        "pending_verification"
+      ],
+      "title": "DamageStatus",
+      "type": "string"
+    },
+    "DamageType": {
+      "enum": [
+        "scratch",
+        "scuff",
+        "chip",
+        "dent",
+        "impact",
+        "crack",
+        "misaligned_part",
+        "paint_damage",
+        "faded",
+        "missing_part",
+        "broken_glass",
+        "other"
+      ],
+      "title": "DamageType",
+      "type": "string"
+    },
+    "DiagramPoint": {
+      "additionalProperties": false,
+      "description": "Pin on the top-down car diagram: x 0 = car's left, 1 = right; y 0 = front, 1 = rear.",
+      "properties": {
+        "x": {
+          "maximum": 1.0,
+          "minimum": 0.0,
+          "title": "X",
+          "type": "number"
+        },
+        "y": {
+          "maximum": 1.0,
+          "minimum": 0.0,
+          "title": "Y",
+          "type": "number"
+        }
+      },
+      "required": [
+        "x",
+        "y"
+      ],
+      "title": "DiagramPoint",
+      "type": "object"
+    },
+    "Evidence": {
+      "additionalProperties": false,
+      "description": "A frame that shows the damage. ``*_ref`` are artefact ids/relative paths the API can serve.",
+      "properties": {
+        "bbox": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/BBox"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "crop_ref": {
+          "anyOf": [
+            {
+              "description": "Relative artefact path/id (no '..', no leading '/'); the API resolves it under its root.",
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._/-]{0,255}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Crop Ref"
+        },
+        "frame_ref": {
+          "description": "Relative artefact path/id (no '..', no leading '/'); the API resolves it under its root.",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._/-]{0,255}$",
+          "title": "Frame Ref",
+          "type": "string"
+        },
+        "sharpness": {
+          "anyOf": [
+            {
+              "minimum": 0.0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Laplacian variance of the frame.",
+          "title": "Sharpness"
+        },
+        "timestamp_s": {
+          "minimum": 0.0,
+          "title": "Timestamp S",
+          "type": "number"
+        }
+      },
+      "required": [
+        "timestamp_s",
+        "frame_ref"
+      ],
+      "title": "Evidence",
+      "type": "object"
+    },
+    "Flag": {
+      "additionalProperties": false,
+      "description": "One reason for doubt. ``field`` points at the affected field (e.g. ``\"dot.year\"``).",
+      "properties": {
+        "code": {
+          "$ref": "#/$defs/FlagCode"
+        },
+        "field": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Field"
+        },
+        "message": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Message"
+        }
+      },
+      "required": [
+        "code"
+      ],
+      "title": "Flag",
+      "type": "object"
+    },
+    "FlagCode": {
+      "enum": [
+        "blurry",
+        "underexposed",
+        "overexposed",
+        "glare",
+        "low_resolution",
+        "object_not_found",
+        "partial_view",
+        "occluded",
+        "dirty",
+        "wet",
+        "reference_not_found",
+        "ocr_correction",
+        "parse_ambiguous",
+        "field_missing",
+        "dot_ambiguous",
+        "reads_disagree",
+        "out_of_range",
+        "value_clamped",
+        "near_threshold",
+        "methods_disagree",
+        "uneven_wear",
+        "tyre_old",
+        "llm_failed",
+        "llm_refused",
+        "fallback_used",
+        "mock_data",
+        "other"
+      ],
+      "title": "FlagCode",
+      "type": "string"
+    },
+    "InspectionKind": {
+      "enum": [
+        "check_in",
+        "check_out"
+      ],
+      "title": "InspectionKind",
+      "type": "string"
+    },
+    "Meta": {
+      "additionalProperties": false,
+      "description": "Traceability. The only place where wall-clock timestamps may appear (keeps outputs diffable).",
+      "properties": {
+        "created_at": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Created At"
+        },
+        "elapsed_s": {
+          "anyOf": [
+            {
+              "minimum": 0.0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Elapsed S"
+        },
+        "extra": {
+          "additionalProperties": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "integer"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "title": "Extra",
+          "type": "object"
+        },
+        "input_sha256": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Input Sha256",
+          "type": "array"
+        },
+        "method": {
+          "description": "Which path produced the value, e.g. \"l1_parser\", \"vlm_sidewall\", \"mock\".",
+          "title": "Method",
+          "type": "string"
+        },
+        "model": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Model id when an AI model was used.",
+          "title": "Model"
+        },
+        "prompt_version": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Prompt Version"
+        }
+      },
+      "required": [
+        "method"
+      ],
+      "title": "Meta",
+      "type": "object"
+    },
+    "Origin": {
+      "enum": [
+        "auto",
+        "manual",
+        "mock"
+      ],
+      "title": "Origin",
+      "type": "string"
+    },
+    "ReviewDecision": {
+      "description": "Receptionist's one-tap review in the app (D-006).",
+      "enum": [
+        "unreviewed",
+        "accepted",
+        "rejected"
+      ],
+      "title": "ReviewDecision",
+      "type": "string"
+    },
+    "Severity": {
+      "enum": [
+        "minor",
+        "moderate",
+        "severe",
+        "unknown"
+      ],
+      "title": "Severity",
+      "type": "string"
+    },
+    "Side": {
+      "description": "Vehicle frame (driver's view, facing forward).",
+      "enum": [
+        "left",
+        "right",
+        "centre",
+        "both"
+      ],
+      "title": "Side",
+      "type": "string"
+    },
+    "Status": {
+      "enum": [
+        "ok",
+        "low_confidence",
+        "unmeasurable",
+        "error"
+      ],
+      "title": "Status",
+      "type": "string"
+    },
+    "TimeRange": {
+      "additionalProperties": false,
+      "properties": {
+        "end_s": {
+          "minimum": 0.0,
+          "title": "End S",
+          "type": "number"
+        },
+        "start_s": {
+          "minimum": 0.0,
+          "title": "Start S",
+          "type": "number"
+        }
+      },
+      "required": [
+        "start_s",
+        "end_s"
+      ],
+      "title": "TimeRange",
+      "type": "object"
+    },
+    "VideoInfo": {
+      "additionalProperties": false,
+      "properties": {
+        "duration_s": {
+          "minimum": 0.0,
+          "title": "Duration S",
+          "type": "number"
+        },
+        "filename": {
+          "description": "Basename only.",
+          "title": "Filename",
+          "type": "string"
+        },
+        "fps": {
+          "exclusiveMinimum": 0.0,
+          "title": "Fps",
+          "type": "number"
+        },
+        "frames_analysed": {
+          "default": 0,
+          "minimum": 0,
+          "title": "Frames Analysed",
+          "type": "integer"
+        },
+        "height_px": {
+          "exclusiveMinimum": 0,
+          "title": "Height Px",
+          "type": "integer"
+        },
+        "width_px": {
+          "exclusiveMinimum": 0,
+          "title": "Width Px",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "filename",
+        "duration_s",
+        "fps",
+        "width_px",
+        "height_px"
+      ],
+      "title": "VideoInfo",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "description": "Output of L5: one per 360\u00b0 video.",
+  "properties": {
+    "clean_zones": {
+      "description": "\"Sin da\u00f1os apreciables en: ...\"",
+      "items": {
+        "$ref": "#/$defs/CarZone"
+      },
+      "title": "Clean Zones",
+      "type": "array"
+    },
+    "confidence": {
+      "description": "0 = no evidence, 1 = certain.",
+      "maximum": 1.0,
+      "minimum": 0.0,
+      "title": "Confidence",
+      "type": "number"
+    },
+    "damages": {
+      "items": {
+        "$ref": "#/$defs/DamageItem"
+      },
+      "title": "Damages",
+      "type": "array"
+    },
+    "element_id": {
+      "description": "Stable, filename-safe id of one graded element (tyre, image, code, video).",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$",
+      "title": "Element Id",
+      "type": "string"
+    },
+    "flags": {
+      "items": {
+        "$ref": "#/$defs/Flag"
+      },
+      "title": "Flags",
+      "type": "array"
+    },
+    "hero_frame": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Evidence"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "kind": {
+      "$ref": "#/$defs/InspectionKind",
+      "default": "check_in"
+    },
+    "level": {
+      "const": 5,
+      "default": 5,
+      "title": "Level",
+      "type": "integer"
+    },
+    "meta": {
+      "$ref": "#/$defs/Meta"
+    },
+    "needs_verification": {
+      "default": false,
+      "title": "Needs Verification",
+      "type": "boolean"
+    },
+    "origin": {
+      "$ref": "#/$defs/Origin",
+      "default": "auto"
+    },
+    "reason": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "Human-readable why; required if not ok.",
+      "title": "Reason"
+    },
+    "schema_version": {
+      "default": "1.0",
+      "title": "Schema Version",
+      "type": "string"
+    },
+    "status": {
+      "$ref": "#/$defs/Status"
+    },
+    "unseen_zones": {
+      "description": "Not visible enough to judge.",
+      "items": {
+        "$ref": "#/$defs/CarZone"
+      },
+      "title": "Unseen Zones",
+      "type": "array"
+    },
+    "video": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/VideoInfo"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    }
+  },
+  "required": [
+    "status",
+    "confidence",
+    "meta",
+    "element_id"
+  ],
+  "title": "WalkaroundResult",
+  "type": "object"
+}
