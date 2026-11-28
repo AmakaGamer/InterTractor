@@ -424,3 +424,59 @@ FodyWeavers.xsd
 
 # Official VS Code C# Dev Kit Extension exclusion
 #*.lscache
+
+# ============================================================
+# InterTractor / Rodi Vision (HackEPS 2026)
+# ============================================================
+
+# Dades de RODI: no es poden publicar fora de la HackEPS
+data/
+
+# Fotos i vídeos de proves fetes a la sala
+captures/
+*.mp4
+*.mov
+*.heic
+
+# Resultats generats per l'script i l'avaluador
+outputs/
+results/
+
+# Secrets i claus d'API
+.env
+.env.*
+!.env.example
+
+# macOS
+.DS_Store
+.AppleDouble
+.LSOverride
+._*
+
+# Python
+.venv/
+venv/
+env/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.ipynb_checkpoints/
+
+# Pesos de models (massa grans per a git)
+*.pt
+*.pth
+*.onnx
+*.h5
+*.ckpt
+*.safetensors
+
+# IDEs
+.idea/
+
+# Node / web mòbil
+dist/
+.next/
+.vite/
+npm-debug.log*
