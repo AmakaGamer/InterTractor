@@ -18,7 +18,7 @@ import logging
 import statistics
 from collections import Counter, defaultdict
 from collections.abc import Callable, Iterable, Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Final
 
 from rodi.contracts import (
@@ -48,6 +48,7 @@ from rodi.damage.zones import (
     DamageFamily,
     damage_family,
     diagram_point,
+    parts_compatible,
     sides_compatible,
     zone_label_es,
 )
@@ -88,6 +89,22 @@ DETAIL_MIN_SHARE: Final = 0.5  # a sub-location is reported only if this share o
 
 MIN_SHARP_FRAMES_FOR_CLEAN: Final = 2  # plan S5 row
 SHARP_MIN_REL: Final = 0.5  # relative sharpness counted as "sharp enough to judge a zone"; guess, calibrate
+
+# Split-cluster merge rules (plan A-l5-e3, E3a); calibrated on the 4 tune cars only, never on the held-out car.
+CENTRE_SIDED_PARTS: Final = frozenset(z.part for z in CANONICAL_ZONES if z.side is Side.CENTRE)  # bumpers
+COLOC_CENTRE_DIST: Final = (
+    0.12  # normalised bbox-centre distance; E3 tune sweep: same result 0.08-0.15, >= 0.20 loses a TP
+)
+MIN_COLOC_FRAMES: Final = (
+    2  # shared frames needed; E3: flat 1-4 on tune; 2 = same bar as MIN_FRAMES_TO_CONFIRM
+)
+SIDE_FLIP_GAP_S: Final = 2 * DEFAULT_SAMPLE_INTERVAL_S  # E3: works for >= 1.5 s; tolerates one dropped sample
+DISTINCT_SAME_FRAME_DIST: Final = (
+    0.30  # guess; safety guard (two damages in one frame), not exercised on tune
+)
+SIDE_CONFLICT_CONF: Final = (
+    0.5  # below SIDE_CONF_MIN: sides disagree so the item is never confirmed; plan A-l5-e3
+)
 
 MAX_EVIDENCE: Final = 3  # DamageItem.evidence is best-first, at most this many
 
@@ -229,12 +246,14 @@ def cluster(candidates: Iterable[Candidate]) -> list[Cluster]:
 
     Rules: same part + damage family + side; candidates without a side join the only sided group of that
     part/family (if there are several they stay apart: no guessing); LEFT and RIGHT groups of a symmetric part
-    (headlight, taillight, mirror) with the same family merge into one ``Side.BOTH`` cluster.
+    (headlight, taillight, mirror) with the same family merge into one ``Side.BOTH`` cluster. A CENTRE side on a
+    part without a centre zone (doors, wings...) is an orientation artefact and counts as unknown. Finally
+    ``merge_split_clusters`` joins clusters that are one physical damage split by labelling artefacts.
     """
     groups: dict[tuple[CarPart, DamageFamily], dict[Side | None, list[Candidate]]] = defaultdict(
         lambda: defaultdict(list)
     )
-    for cand in candidates:
+    for cand in map(_fix_impossible_centre, candidates):
         groups[(cand.part, damage_family(cand.damage_type))][cand.side].append(cand)
 
     clusters: list[Cluster] = []
@@ -250,8 +269,120 @@ def cluster(candidates: Iterable[Candidate]) -> list[Cluster]:
         for side, members in by_side.items():
             ordered = tuple(sorted(members, key=_sort_key))
             clusters.append(Cluster(part, side, family, ordered, _mean_side_conf(ordered)))
-    clusters.sort(key=lambda c: (c.first_t_s, c.ref))
-    return clusters
+    return merge_split_clusters(clusters)
+
+
+def _fix_impossible_centre(cand: Candidate) -> Candidate:
+    """V1: CENTRE on a part with no centre zone is meaningless; treat the side as unknown."""
+    if cand.side is Side.CENTRE and cand.part not in CENTRE_SIDED_PARTS:
+        return replace(cand, side=None, side_conf=0.0)
+    return cand
+
+
+def _centre(cand: Candidate) -> tuple[float, float]:
+    x, y, w, h = cand.bbox
+    return (x + w / 2, y + h / 2)
+
+
+def _dist(a: Candidate, b: Candidate) -> float:
+    (ax, ay), (bx, by) = _centre(a), _centre(b)
+    return float(((ax - bx) ** 2 + (ay - by) ** 2) ** 0.5)
+
+
+def _by_frame(cl: Cluster) -> dict[int, list[Candidate]]:
+    frames: dict[int, list[Candidate]] = defaultdict(list)
+    for c in cl.candidates:
+        frames[c.frame_index].append(c)
+    return frames
+
+
+def _coloc_frames(a: Cluster, b: Cluster) -> int:
+    """Number of frames in which a candidate of ``a`` and one of ``b`` have (nearly) the same bbox centre."""
+    in_a = _by_frame(a)
+    return len(
+        {
+            c.frame_index
+            for c in b.candidates
+            if any(_dist(c, o) <= COLOC_CENTRE_DIST for o in in_a.get(c.frame_index, ()))
+        }
+    )
+
+
+def _distinct_in_same_frame(a: Cluster, b: Cluster) -> bool:
+    """True if some shared frame shows both clusters far apart (two damages visible at once)."""
+    in_a = _by_frame(a)
+    return any(
+        all(_dist(c, o) > DISTINCT_SAME_FRAME_DIST for o in in_a[c.frame_index])
+        for c in b.candidates
+        if c.frame_index in in_a
+    )
+
+
+def _weight(cl: Cluster) -> float:
+    return sum(c.model_conf for c in cl.candidates)
+
+
+def _side_vote(a: Cluster, b: Cluster) -> Side | None:
+    votes: dict[Side, float] = defaultdict(float)
+    for c in (*a.candidates, *b.candidates):
+        if c.side is not None:
+            votes[c.side] += c.side_conf
+    return min(votes, key=lambda s: (-votes[s], s.value)) if votes else None
+
+
+def _join(a: Cluster, b: Cluster, part: CarPart, side: Side | None, side_conf: float) -> Cluster:
+    cands = tuple(sorted((*a.candidates, *b.candidates), key=_sort_key))
+    return Cluster(part, side, a.family, cands, side_conf)
+
+
+def _try_merge(a: Cluster, b: Cluster) -> Cluster | None:
+    """Merged cluster if ``a`` and ``b`` are one physical damage by rule V2/V3 (or share a ref), else None."""
+    if a.ref == b.ref:
+        return _join(a, b, a.part, a.side, min(a.side_conf, b.side_conf))
+    if a.family != b.family:
+        return None
+    if a.part is not b.part:  # V2: neighbouring-part labels on the same spot
+        if parts_compatible(a.part, b.part) and a.side == b.side and _coloc_frames(a, b) >= MIN_COLOC_FRAMES:
+            top = min((a, b), key=lambda c: (-_weight(c), c.part.value))
+            return _join(a, b, top.part, a.side, min(a.side_conf, b.side_conf))
+        return None
+    sides = (a.side, b.side)  # V3: bumper side flips while the camera turns the corner
+    if (
+        a.part in CENTRE_SIDED_PARTS
+        and a.side != b.side
+        and None not in sides
+        and Side.BOTH not in sides
+        and not _distinct_in_same_frame(a, b)
+    ):
+        first, second = sorted((a, b), key=lambda c: (c.first_t_s, c.ref))
+        if second.first_t_s - max(c.t_s for c in first.candidates) <= SIDE_FLIP_GAP_S:
+            conf = min(a.side_conf, b.side_conf, SIDE_CONFLICT_CONF)
+            return _join(a, b, a.part, _side_vote(a, b), conf)
+    return None
+
+
+def merge_split_clusters(clusters: Sequence[Cluster]) -> list[Cluster]:
+    """Merge clusters that are one physical damage (V2 cross-part co-location, V3 bumper side flip).
+
+    Pure and deterministic: merges to a fixed point in (first time, ref) order; refs stay unique, no candidate
+    is lost or duplicated. A merged V3 cluster has ``side_conf <= SIDE_CONFLICT_CONF`` so it is never confirmed.
+    """
+    cls = sorted(clusters, key=lambda c: (c.first_t_s, c.ref))
+    merged = True
+    while merged:
+        merged = False
+        for i, a in enumerate(cls):
+            for j in range(i + 1, len(cls)):
+                new = _try_merge(a, cls[j])
+                if new is not None:
+                    cls = sorted(
+                        [*cls[:i], *cls[i + 1 : j], *cls[j + 1 :], new], key=lambda c: (c.first_t_s, c.ref)
+                    )
+                    merged = True
+                    break
+            if merged:
+                break
+    return cls
 
 
 # --------------------------------------------------------------------------------------------------------
