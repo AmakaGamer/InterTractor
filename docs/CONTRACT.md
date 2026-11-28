@@ -126,6 +126,9 @@ matched case-insensitively without extension; blank-cell rules in `tests/fixture
 | PUT | `/inspections/{id}/tyres/{position}/sidewall` | manual `{text}` → `Inspection` (server parses; `origin=manual`) |
 | PUT | `/inspections/{id}/tyres/{position}/tread` | manual `{inner_mm, centre_mm, outer_mm}` → `Inspection` (server sets uncertainty + `needs_verification`) |
 | PATCH | `/inspections/{id}/damages/{damage_id}` | `{review, review_note?}` → `DamageItem` |
+| GET | `/inspections/{id}/report?lang=es\|ca` | L4 customer report → HTML (A4 print CSS, CSP, `no-store`); `lang` default `es`, other → 422 `unsupported_language`; render failure → 500 `report_failed` |
+| GET | `/inspections/{id}/report.pdf?lang=es\|ca` | → one-page A4 PDF, `attachment; filename="informe-<first 8 chars of id>.pdf"` (no plate) |
+| GET | `/inspections/{id}/report.json?lang=es\|ca` | → `ReportView` (already localised text; recommendations computed on the fly, not stored) |
 | later | `/inspections/{id}/report.pdf` · `/intake.pdf` · `/artifacts/{ref}` | not in M0 |
 Errors: `ApiError{code, message, element_id}`. Element ids for API calls: `<inspection_id>_<position>`.
 
