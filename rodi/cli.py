@@ -8,6 +8,9 @@ Levels:
   5  360 video        inputs are videos or folders of videos; one element per video
   all                 canonical test set (D-018): ``all <root>`` runs every existing <root>/l1 l2 l3 l5 folder
   schema              export the contract JSON Schemas (for the Flutter app) to --out (default docs/schema)
+  diff                L5 extra: ``diff <check_in.json> <check_out.json>`` (two L5 result JSONs) -> one
+                      WalkaroundDiff JSON on stdout (+ ``--out DIR/diff_<in>__<out>.json``); exit 2 if a file
+                      is missing or not a valid L5 result
 
 Output: JSON Lines on stdout (one element per line, sorted keys). With ``--out DIR`` also writes
 ``DIR/<element_id>.json`` per element plus ``DIR/summary.json``. One bad element never stops the run: it is
@@ -289,6 +292,44 @@ def dump_json(payload: object) -> str:
     return json.dumps(payload, sort_keys=True, ensure_ascii=False)
 
 
+def _load_walkaround(path: Path) -> WalkaroundResult:
+    """Read one L5 result JSON; raises ValueError with a short reason (no file contents in the message)."""
+    try:
+        return WalkaroundResult.model_validate_json(path.read_bytes())
+    except OSError as exc:
+        raise ValueError(f"{path.name}: cannot read ({type(exc).__name__})") from exc
+    except ValueError as exc:  # pydantic.ValidationError is a ValueError
+        raise ValueError(f"{path.name}: not a valid L5 result") from exc
+
+
+def run_diff(inputs: Sequence[str], *, out_dir: Path | None) -> int:
+    """Check-in vs check-out diff of two L5 result JSONs; prints one JSON line. Exit 2 on unusable input."""
+    if len(inputs) != 2:
+        print("error: `diff` takes exactly two L5 result JSONs: <check_in> <check_out>", file=sys.stderr)
+        return 2
+    try:
+        check_in, check_out = (_load_walkaround(Path(p)) for p in inputs)
+    except ValueError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 2
+    if check_in.kind is InspectionKind.CHECK_OUT and check_out.kind is InspectionKind.CHECK_IN:
+        print("error: files look swapped (first is a check-out, second a check-in)", file=sys.stderr)
+        return 2
+    from rodi.damage.diff import compare_walkarounds  # lazy: keeps `rodi.cli` import-light
+
+    text = dump_json(to_output(compare_walkarounds(check_in, check_out)))
+    if out_dir is not None:
+        name = f"diff_{check_in.element_id}__{check_out.element_id}.json"
+        try:
+            out_dir.mkdir(parents=True, exist_ok=True)
+            (out_dir / name).write_text(text + "\n", encoding="utf-8")
+        except OSError as exc:
+            print(f"error: cannot write {name} to --out ({type(exc).__name__})", file=sys.stderr)
+            return 2
+    print(text)
+    return 0
+
+
 def export_schemas(out_dir: Path) -> list[Path]:
     """Write one JSON Schema per public contract model (consumed by the Flutter app)."""
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -470,7 +511,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="python -m rodi.cli", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
     )
-    parser.add_argument("level", choices=["1", "2", "3", "5", "all", "schema"])
+    parser.add_argument("level", choices=["1", "2", "3", "5", "all", "schema", "diff"])
     parser.add_argument(
         "inputs",
         nargs="*",
@@ -506,6 +547,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     if not args.inputs:
         print("error: no inputs given", file=sys.stderr)
         return 2
+    if args.level == "diff":
+        return run_diff(args.inputs, out_dir=args.out)
     if args.level == "all":
         root = Path(args.inputs[0])
         if len(args.inputs) != 1 or not root.is_dir():
