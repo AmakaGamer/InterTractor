@@ -487,3 +487,6 @@ CLAUDE.local.md
 .claude/settings.local.json
 .coverage
 htmlcov/
+
+# Others
+instructions_dataset.txt
