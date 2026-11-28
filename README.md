@@ -78,7 +78,16 @@ marked `origin: "mock"`: never use it for grading.
   reason, never a fix-up.
 - **L2**: the sidewall photo goes to a vision model with a structured-output schema; the transcription is then
   re-checked by the L1 parser and cross-field rules, and confidence drops when they disagree. Unreadable → manual entry.
-- **L3**: _B: method, capture protocol, accuracy._
+- **L3** (tread depth, the tie-breaker): three zones per tyre (`inner`, `centre`, `outer`), mm + uncertainty + status.
+  Capture: 1–3 phone photos per tyre, top-down + grazing-torch, **€1 coin edge-down in the groove** as reference —
+  protocol in [docs/capture-protocol.md](docs/capture-protocol.md). Every image passes through
+  [rodi/tread/quality.py](rodi/tread/quality.py) (Laplacian-variance sharpness, exposure, glare, resolution) and
+  unusable photos surface as flags on the `TreadResult`, never as a crash. Measurement pipeline: stage-wise,
+  synthetic-fixture-tested (coin detector, depth estimator in place; full pipeline wiring in progress).
+  Eval harness [eval/l3_eval.py](eval/l3_eval.py) reports MAE overall and per zone, bias, % ≤ 0.5 mm and ≤ 1.0 mm,
+  worst 5, and the share of `unmeasurable` outputs over leave-one-tyre-out splits. Accuracy log:
+  [docs/experiments/l3.md](docs/experiments/l3.md). Run just L3 once labels exist:
+  `python -m eval.l3_eval --labels data/own/tread/labels.csv --photos-root data/own/tread`.
 - **L5**: sharp frames are sampled from the video (OpenCV, blur measured against the video's own median), sent in
   batches to a vision model (one survey call, detect calls, and verify calls on the best crops), then aggregated
   deterministically: votes across frames, merging of one damage seen under different labels or sides, side from
