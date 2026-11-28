@@ -206,10 +206,10 @@ def test_committed_json_schemas_are_up_to_date(tmp_path: Path) -> None:
 # --- L1 with the real parser (no --mock) ---------------------------------------------------------------------
 
 
-def test_registry_serves_real_l1_parser_and_still_mocks_l2() -> None:
+def test_registry_serves_real_l1_parser_and_real_l2_reader() -> None:
     services = get_services(use_mocks=False)
     assert "parse_tyre_code" not in services.mocked
-    assert "read_sidewall" in services.mocked
+    assert "read_sidewall" not in services.mocked
 
 
 def test_level1_real_parser_writes_one_json_per_element_and_summary(
@@ -244,3 +244,40 @@ def test_level1_real_parser_txt_file_skips_blank_lines_and_is_deterministic(
     code2, rows2 = run_cli(["1", str(codes)], capsys)
     assert code2 == 0
     assert rows2 == rows
+
+
+# --- L2 with the real reader, no provider configured ---------------------------------------------------------
+
+
+def test_level2_without_api_key_writes_error_json_and_exits_0(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from PIL import Image
+
+    from rodi.config import get_settings
+
+    monkeypatch.chdir(tmp_path)  # a stray .env in the repo root must not leak into this test
+    for var in ("GEMINI_API_KEY", "OPENAI_API_KEY", "RODI_VLM_MODEL", "RODI_USE_MOCKS"):
+        monkeypatch.delenv(var, raising=False)
+    monkeypatch.setenv("RODI_VLM_PROVIDER", "gemini")
+    get_settings.cache_clear()
+    try:
+        photos = tmp_path / "photos"
+        photos.mkdir()
+        for i, name in enumerate(("front.jpg", "rear.jpg")):
+            rng = __import__("numpy").random.default_rng(i)
+            pixels = rng.integers(0, 255, (400, 600, 3), dtype="uint8")
+            Image.fromarray(pixels).save(photos / name, quality=90)
+        out = tmp_path / "out"
+        code, _rows = run_cli(["2", str(photos), "--out", str(out)], capsys)
+    finally:
+        get_settings.cache_clear()
+    assert code == 0
+    files = sorted(out.glob("*.json"))
+    assert len(files) == 3  # 2 elements + summary.json
+    results = [TyreCodeResult.model_validate_json(p.read_text()) for p in files if p.name != "summary.json"]
+    assert len(results) == 2
+    for result in results:
+        assert result.status is Status.ERROR and result.level == 2 and result.spec is None
+        assert FlagCode.LLM_FAILED in {f.code for f in result.flags}
+        assert result.reason and "not available" in result.reason
