@@ -4,7 +4,10 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from rodi.contracts import Status, TreadResult, TyrePosition
+import cv2
+import numpy as np
+
+from rodi.contracts import FlagCode, Status, TreadResult, TyrePosition
 from rodi.tread import measure_tread
 
 # ------------------------------------------------------------------------------- basic contract
@@ -49,12 +52,9 @@ def test_level_is_3() -> None:
 # ------------------------------------------------------------------------------- source_files
 
 
-def test_source_files_populated_with_basenames() -> None:
+def test_source_files_populated_with_basenames(tmp_path: Path) -> None:
     """Passing image Paths populates source_files with basenames only (no directory components)."""
-    paths = [
-        Path("/some/long/path/tread_FL_1.jpg"),
-        Path("/another/dir/tread_FL_2.jpg"),
-    ]
+    paths = [_write_sharp_jpeg(tmp_path / "tread_FL_1.jpg"), _write_sharp_jpeg(tmp_path / "tread_FL_2.jpg")]
     result = measure_tread(paths, element_id="tyre_FL")
     assert result.source_files == ["tread_FL_1.jpg", "tread_FL_2.jpg"]
 
@@ -78,6 +78,70 @@ def test_position_none_by_default() -> None:
     """When position is omitted it defaults to None."""
     result = measure_tread([], element_id="tyre_RR")
     assert result.position is None
+
+
+# ------------------------------------------------------------------------------- quality-gate integration
+
+
+def _write_sharp_jpeg(path: Path, size: int = 1600) -> Path:
+    img = np.full((size, size, 3), 128, dtype=np.uint8)
+    img[:, ::20] = 30
+    img[:, 10::20] = 200
+    cv2.imwrite(str(path), img, [cv2.IMWRITE_JPEG_QUALITY, 95])
+    return path
+
+
+def _write_blurry_jpeg(path: Path, size: int = 1600) -> Path:
+    img = np.full((size, size, 3), 128, dtype=np.uint8)
+    img[:, ::20] = 30
+    img[:, 10::20] = 200
+    blurred = cv2.GaussianBlur(img, (51, 51), 15)
+    cv2.imwrite(str(path), blurred, [cv2.IMWRITE_JPEG_QUALITY, 95])
+    return path
+
+
+def test_sharp_photo_keeps_standard_stub_reason(tmp_path: Path) -> None:
+    """A usable photo still returns UNMEASURABLE (no algorithm yet) with the 'not implemented' reason."""
+    path = _write_sharp_jpeg(tmp_path / "sharp.jpg")
+    result = measure_tread([path], element_id="tyre_FL")
+    assert result.status == Status.UNMEASURABLE
+    assert result.reason is not None and "not implemented" in result.reason
+    assert result.flags == []
+
+
+def test_blurry_photo_surfaces_blurry_flag(tmp_path: Path) -> None:
+    """The quality gate's flags must appear on the result so the UI can explain what to fix."""
+    path = _write_blurry_jpeg(tmp_path / "blurry.jpg")
+    result = measure_tread([path], element_id="tyre_FL")
+    codes = {f.code for f in result.flags}
+    assert FlagCode.BLURRY in codes
+
+
+def test_all_photos_unusable_changes_reason(tmp_path: Path) -> None:
+    """When every image fails the gate the reason distinguishes it from the stub default."""
+    paths = [_write_blurry_jpeg(tmp_path / f"b{i}.jpg") for i in range(2)]
+    result = measure_tread(paths, element_id="tyre_FL")
+    assert result.status == Status.UNMEASURABLE
+    assert result.reason is not None and "no usable photos" in result.reason
+
+
+def test_corrupt_bytes_become_object_not_found_flag(tmp_path: Path) -> None:
+    """A file we cannot decode must not raise; it adds OBJECT_NOT_FOUND tagged with the filename."""
+    path = tmp_path / "corrupt.jpg"
+    path.write_bytes(b"not an image")
+    result = measure_tread([path], element_id="tyre_FL")
+    codes = {f.code for f in result.flags}
+    assert FlagCode.OBJECT_NOT_FOUND in codes
+    assert any(f.field == "corrupt.jpg" for f in result.flags if f.code is FlagCode.OBJECT_NOT_FOUND)
+
+
+def test_mixed_batch_keeps_one_usable_photo(tmp_path: Path) -> None:
+    """One usable photo is enough to keep the 'not implemented' reason, but gate flags still appear."""
+    sharp = _write_sharp_jpeg(tmp_path / "sharp.jpg")
+    blurry = _write_blurry_jpeg(tmp_path / "blurry.jpg")
+    result = measure_tread([sharp, blurry], element_id="tyre_FL")
+    assert result.reason is not None and "not implemented" in result.reason
+    assert FlagCode.BLURRY in {f.code for f in result.flags}
 
 
 # ------------------------------------------------------------------------------- service registry
