@@ -27,6 +27,8 @@ _MIB = 1024 * 1024
 
 _PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
 # ISO base media "major brand" lists (ISO/IEC 14496-12 registrations).
+# HEIC/HEIF is recognised only to reject it with a clear message: the domain modules (OpenCV) cannot decode it,
+# so the app must send JPEG (Android cameras and Flutter's image picker do by default).
 _HEIC_BRANDS = frozenset({b"heic", b"heix", b"heim", b"heis", b"hevc", b"hevx", b"mif1", b"msf1"})
 _MP4_BRANDS = frozenset(
     {b"isom", b"iso2", b"iso3", b"iso4", b"iso5", b"iso6", b"mp41", b"mp42", b"avc1", b"M4V ", b"dash"}
@@ -41,7 +43,6 @@ class MediaType(StrEnum):
 
     JPEG = "jpg"
     PNG = "png"
-    HEIC = "heic"
     MP4 = "mp4"
     MOV = "mov"
 
@@ -56,6 +57,11 @@ class UploadLike(Protocol):
     async def read(self, size: int = -1, /) -> bytes: ...
 
 
+def is_heic(head: bytes) -> bool:
+    """True for a HEIC/HEIF image (detected only to reject it with a specific message)."""
+    return len(head) >= 12 and head[4:8] == b"ftyp" and head[8:12] in _HEIC_BRANDS
+
+
 def sniff(head: bytes) -> MediaType | None:
     """Return the media type from the first bytes of a file, or None if unknown or truncated."""
     if head.startswith(b"\xff\xd8\xff"):
@@ -66,8 +72,6 @@ def sniff(head: bytes) -> MediaType | None:
         return None
     if head[4:8] == b"ftyp":
         brand = head[8:12]
-        if brand in _HEIC_BRANDS:
-            return MediaType.HEIC
         if brand in _MP4_BRANDS:
             return MediaType.MP4
         if brand == _QUICKTIME_BRAND:
@@ -95,6 +99,8 @@ async def _save_one(
     first = await upload.read(CHUNK_BYTES)
     if not first:
         raise ApiProblem(422, "empty_file", "An uploaded file is empty")
+    if is_heic(first[:_SNIFF_BYTES]):
+        raise ApiProblem(415, "unsupported_media", "HEIC images are not supported: send JPEG or PNG")
     media = sniff(first[:_SNIFF_BYTES])
     if media is None or media.family != allowed:
         raise ApiProblem(415, "unsupported_media", f"Expected a {allowed} file in a supported format")
