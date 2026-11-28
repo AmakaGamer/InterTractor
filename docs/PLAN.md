@@ -65,7 +65,7 @@ Rule of thumb from RODI: *one level done well beats five half-done* — if a lev
 ---
 
 ## Workstream A — Tyre data & 360°
-**Status:** M0 contract done (D-009, D-010, `docs/CONTRACT.md`) · M1 L1 parser done (`rodi/tyre/`, D-011, 98% cov) · L2 v1 code + real Gemini/OpenAI client (D-012, D-013) + auto fallback verified live with OpenAI `gpt-5.4-mini` (D-014; Gemini 503 on 2026-11-28) · **Blockers:** RODI staff absent → CLI I/O assumed (D-010); L2 accuracy unknown: needs sidewall photos in `data/own/sidewall/` (protocol `docs/sidewall-capture.md`) + `RODI_VLM_MODEL` confirmed via `pytest -m llm` · M2 L5 engine v1 done on `a/l5-engine` (D-015; `rodi/damage/`, `eval/l5_*`), served by the registry; L5 eval (D-016): F1 0.56 (P 0.53 / R 0.59), recall high-conf 0.73, held-out 0.60; next: merge split bumper items, `both`-side condition defects
+**Status:** M0 contract done (D-009, D-010, `docs/CONTRACT.md`) · M1 L1 parser done (`rodi/tyre/`, D-012, 98% cov) · L2 v1 code + real Gemini/OpenAI client (D-013, D-014) + auto fallback verified live with OpenAI `gpt-5.4-mini` (D-015; Gemini 503 on 2026-11-28) · **Blockers:** RODI staff absent → CLI I/O assumed (D-010); L2 accuracy unknown: needs sidewall photos in `data/own/sidewall/` (protocol `docs/sidewall-capture.md`) + `RODI_VLM_MODEL` confirmed via `pytest -m llm` · M2 L5 engine v1 done on `a/l5-engine` (D-016; `rodi/damage/`, `eval/l5_*`), served by the registry; L5 eval (D-017): F1 0.56 (P 0.53 / R 0.59), recall high-conf 0.73, held-out 0.60; next: merge split bumper items, `both`-side condition defects
 - [ ] M0: ask RODI open questions (see CLAUDE.md), record answers in DECISIONS — *staff absent; assumptions in D-010, ask when back*
 - [x] M0: `rodi/contracts.py` + mocks for every level; CLI skeleton returns mock JSON (+ `rodi/services.py` registry, JSON Schemas in `docs/schema/`)
 - [x] M1: L1 parser (`205/55 R16 91V`, DOT `WWYY`, XL/ZR/M+S/LT…) + full load/speed tables + tests — *`decode_tyre_text` ready for L2 validation*
@@ -87,12 +87,11 @@ Rule of thumb from RODI: *one level done well beats five half-done* — if a lev
 - [ ] M4: README L3 section + numbers for slides
 
 ## Workstream C — App & reports
-**Status:** M0 scaffold done on `c/m0-scaffold` (API `/health` + Android app connection screen), verified on the
-Android phone over the venue Wi-Fi; level endpoints wait for A's `rodi/contracts.py` · **Blockers:** contracts.py (A)
+**Status:** M0 done: API v1 on mocks (D-011, CONTRACT.md §5), 310 tests green; next M1 Flutter flow · **Blockers:** none (0.5 mm manual tread uncertainty to confirm with B)
 - [x] M0: FastAPI stub — `rodi/api/` (`uvicorn rodi.api:app --host 0.0.0.0 --port 8000`), typed errors, `/health`, tests in `tests/api/`
 - [x] M0: Flutter Android project `app/` with connection screen calling `/health` (D-008); `flutter test` green
 - [x] M0: verify from the real phone over the venue Wi-Fi (connect, server down, wrong address: all OK)
-- [ ] M0: level endpoints on mocks (after `contracts.py` lands)
+- [x] M0: level endpoints on mocks: inspections, uploads → jobs, manual edits, `/tyre-codes`, damage review (D-011)
 - [ ] M1: Flutter flow: vehicle → 4 tyres (sidewall + tread photos per protocol) → upload → results
 - [ ] M2: L4 customer report (per-tyre depth + traffic light, axle recommendation, tyre size/age)
 - [ ] M2: L5 intake sheet: 360° video capture/upload, top-down car with numbered pins, confirm/reject per item, PDF like RODI's
