@@ -64,7 +64,12 @@ def forbidden_path_reason(path: str) -> str | None:
 
 
 def _git(*args: str) -> str:
-    return subprocess.run(["git", *args], capture_output=True, text=True, check=False).stdout
+    # Decode as UTF-8 explicitly: on Windows the default code page cannot decode some UTF-8 bytes (e.g. "·"), the
+    # reader thread fails and stdout comes back None, crashing the scan.
+    result = subprocess.run(
+        ["git", *args], capture_output=True, text=True, encoding="utf-8", errors="replace", check=False
+    )
+    return result.stdout or ""
 
 
 def scan_staged() -> list[str]:
