@@ -585,6 +585,7 @@ def _build_parser() -> argparse.ArgumentParser:
         "--allow-miss",
         action="append",
         default=[],
+        choices=("ConditionRead",),  # spend guard: only the optional condition call may go live
         metavar="SCHEMA",
         help="with --cache-only: cache misses of this schema (e.g. ConditionRead) are sent live; repeatable",
     )

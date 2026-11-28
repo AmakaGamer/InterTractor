@@ -20,6 +20,8 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from rodi.contracts import CarPart, DamageType, Severity, Side
 
+# Prompt versions: bump on ANY wording change of the matching ``prompts/*.md`` (also its first line); part of the
+# LLM cache key.
 SURVEY_PROMPT_VERSION = "l5-survey-v1"
 DETECT_PROMPT_VERSION = "l5-detect-v1"  # original wording (kept for comparison); see DETECT_PROMPTS
 DETECT_PROMPT_V2_VERSION = "l5-detect-v2"  # experiment l5-E1: recall-oriented wording
@@ -28,7 +30,6 @@ DETECT_PROMPT_DEFAULT = "l5-detect-v2"  # experiment l5-E1/E2 decision; must mat
 DETECT_PROMPTS: dict[str, str] = {DETECT_PROMPT_VERSION: "detect", DETECT_PROMPT_V2_VERSION: "detect_v2"}
 VERIFY_PROMPT_VERSION = "l5-verify-v1"
 CONDITION_PROMPT_VERSION = "l5-condition-v3"  # plan A-l5-e3, E3b: lamps/mirrors/wheels comparative call
-"""Bump on ANY wording change of the matching ``prompts/*.md`` (also its first line); part of the LLM cache key."""
 
 MAX_SURVEY_FRAMES = 24  # the survey sends ~16 thumbnails; headroom for a denser setting (guess)
 MAX_DETECT_FRAMES = 8  # plan: batches of 4-8 consecutive frames (sweep constant)
