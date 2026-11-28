@@ -1,6 +1,15 @@
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
     <!-- Uploads photos/video to the Rodi Vision backend. -->
     <uses-permission android:name="android.permission.INTERNET"/>
+    <!-- In-app camera for tyre photos and the walk-around video. -->
+    <uses-permission android:name="android.permission.CAMERA"/>
+    <!-- The walk-around video is silent (enableAudio: false): never request the microphone,
+         even if a plugin tries to merge it in. -->
+    <!-- Needed only because the camera plugin attaches a muted audio track to videos (no sound is recorded). -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO"/>
+    <!-- Not required: without a camera the app still works with manual entry. -->
+    <uses-feature android:name="android.hardware.camera" android:required="false"/>
     <application
         android:label="Rodi Vision"
         android:name="${applicationName}"

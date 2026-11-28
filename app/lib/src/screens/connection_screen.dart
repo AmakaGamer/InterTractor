@@ -1,12 +1,20 @@
 import 'package:flutter/material.dart';
 
 import '../api/api_client.dart';
+import '../l10n/strings.dart';
 
 /// M0 screen: set the backend address and check that the phone reaches it.
 class ConnectionScreen extends StatefulWidget {
-  const ConnectionScreen({super.key, this.clientFactory = ApiClient.new});
+  const ConnectionScreen({
+    super.key,
+    this.clientFactory = ApiClient.new,
+    this.onContinue,
+  });
 
   final ApiClient Function(String baseUrl) clientFactory;
+
+  /// Called with the server address when the user taps "Continuar" (hidden when null).
+  final void Function(String baseUrl)? onContinue;
 
   @override
   State<ConnectionScreen> createState() => _ConnectionScreenState();
@@ -34,7 +42,8 @@ class _ConnectionScreenState extends State<ConnectionScreen> {
       final status = await widget.clientFactory(_urlController.text).health();
       setState(() {
         _ok = true;
-        _message = 'Connectat · API ${status.version}${status.mocks ? ' (dades de prova)' : ''}';
+        _message =
+            '${Strings.connected} · API ${status.version}${status.mocks ? ' ${Strings.mockDataSuffix}' : ''}';
       });
     } on ApiException catch (e) {
       setState(() {
@@ -49,7 +58,7 @@ class _ConnectionScreenState extends State<ConnectionScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('Rodi Vision')),
+      appBar: AppBar(title: const Text(Strings.appName)),
       body: Padding(
         padding: const EdgeInsets.all(24),
         child: Column(
@@ -59,7 +68,7 @@ class _ConnectionScreenState extends State<ConnectionScreen> {
               controller: _urlController,
               keyboardType: TextInputType.url,
               decoration: const InputDecoration(
-                labelText: 'Adreça del servidor',
+                labelText: Strings.serverAddressLabel,
                 border: OutlineInputBorder(),
               ),
             ),
@@ -67,14 +76,28 @@ class _ConnectionScreenState extends State<ConnectionScreen> {
             FilledButton.icon(
               onPressed: _checking ? null : _check,
               icon: _checking
-                  ? const SizedBox.square(dimension: 20, child: CircularProgressIndicator(strokeWidth: 2))
+                  ? const SizedBox.square(
+                      dimension: 20,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
                   : const Icon(Icons.wifi_tethering),
-              label: const Text('Comprovar connexió'),
-              style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(56)),
+              label: const Text(Strings.checkConnection),
+              style: FilledButton.styleFrom(
+                minimumSize: const Size.fromHeight(56),
+              ),
             ),
             const SizedBox(height: 24),
             if (_message != null)
               _StatusBanner(ok: _ok ?? false, message: _message!),
+            const Spacer(),
+            if (widget.onContinue != null)
+              FilledButton(
+                onPressed: () => widget.onContinue!(_urlController.text),
+                style: FilledButton.styleFrom(
+                  minimumSize: const Size.fromHeight(64),
+                ),
+                child: const Text(Strings.continueLabel),
+              ),
           ],
         ),
       ),
@@ -96,7 +119,9 @@ class _StatusBanner extends StatelessWidget {
       children: [
         Icon(ok ? Icons.check_circle : Icons.error, color: color),
         const SizedBox(width: 12),
-        Expanded(child: Text(message, style: TextStyle(color: color))),
+        Expanded(
+          child: Text(message, style: TextStyle(color: color)),
+        ),
       ],
     );
   }

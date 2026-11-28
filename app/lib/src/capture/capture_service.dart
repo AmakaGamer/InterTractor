@@ -1,0 +1,44 @@
+import 'dart:typed_data';
+
+import 'package:flutter/widgets.dart';
+
+/// Camera failure with a stable [code] (`permission_denied`, `no_camera`, `capture_failed`).
+class CaptureException implements Exception {
+  const CaptureException(this.code, [this.message]);
+
+  final String code;
+  final String? message;
+
+  bool get isPermissionDenied => code == 'permission_denied';
+
+  @override
+  String toString() =>
+      'CaptureException($code${message == null ? '' : ': $message'})';
+}
+
+/// What the camera is about to be used for: photos need full resolution (sidewall OCR, tread), the
+/// walk-around video is recorded at 1080p to stay under the server upload cap.
+enum CaptureMode { photo, video }
+
+/// Camera boundary: the screens and the controller only see this interface.
+abstract interface class CaptureService {
+  /// Opens the camera; throws [CaptureException] (e.g. permission denied).
+  Future<void> init();
+
+  /// Makes the camera ready for [mode]: opens it if closed, or releases and reopens it when the mode
+  /// differs. No-op when already open in [mode]. Throws [CaptureException]. After it completes the screen
+  /// must rebuild [preview] (the previous preview belongs to a disposed controller).
+  Future<void> prepareFor(CaptureMode mode);
+
+  Widget preview();
+
+  /// One JPEG photo.
+  Future<Uint8List> takePhoto();
+
+  Future<void> startVideo();
+
+  /// Stops recording and returns the local video file path.
+  Future<String> stopVideo();
+
+  Future<void> dispose();
+}
