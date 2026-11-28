@@ -2,6 +2,8 @@ import 'dart:convert';
 
 import 'package:http/http.dart' as http;
 
+import '../l10n/strings.dart';
+
 /// Base URL of the backend on the demo LAN. Override at build time:
 /// `flutter run --dart-define=RODI_API_BASE=http://192.168.1.20:8000`
 const String defaultApiBase = String.fromEnvironment(
@@ -17,16 +19,27 @@ class HealthStatus {
   final bool mocks;
 
   factory HealthStatus.fromJson(Map<String, dynamic> json) => HealthStatus(
-        version: json['version'] as String? ?? '?',
-        mocks: json['mocks'] as bool? ?? true,
-      );
+    version: json['version'] as String? ?? '?',
+    mocks: json['mocks'] as bool? ?? true,
+  );
 }
 
 /// Error the UI can show as-is (never a stack trace).
+///
+/// [code] is the backend `ApiError.code` (or a local one: `network`, `timeout`, `bad_response`);
+/// [retryable] is true for transient failures (network, timeout, 5xx) that the upload queue may retry.
 class ApiException implements Exception {
-  const ApiException(this.message);
+  const ApiException(
+    this.message, {
+    this.code,
+    this.statusCode,
+    this.retryable = false,
+  });
 
   final String message;
+  final String? code;
+  final int? statusCode;
+  final bool retryable;
 
   @override
   String toString() => message;
@@ -35,8 +48,8 @@ class ApiException implements Exception {
 /// Thin HTTP client for the Rodi Vision API. The app holds no API keys.
 class ApiClient {
   ApiClient(String baseUrl, {http.Client? httpClient})
-      : baseUri = Uri.parse(baseUrl.trim().replaceAll(RegExp(r'/+$'), '')),
-        _http = httpClient ?? http.Client();
+    : baseUri = Uri.parse(baseUrl.trim().replaceAll(RegExp(r'/+$'), '')),
+      _http = httpClient ?? http.Client();
 
   final Uri baseUri;
   final http.Client _http;
@@ -46,15 +59,23 @@ class ApiClient {
   Future<HealthStatus> health() async {
     final http.Response response;
     try {
-      response = await _http.get(baseUri.replace(path: '/health')).timeout(_timeout);
+      response = await _http
+          .get(baseUri.replace(path: '/health'))
+          .timeout(_timeout);
     } on Exception {
       throw ApiException(
-        'No es pot connectar amb $baseUri. Comprova que el portàtil i el mòbil són a la mateixa xarxa.',
+        '${Strings.errCannotConnect} $baseUri. ${Strings.errCheckSameNetwork}',
+        code: 'network',
       );
     }
     if (response.statusCode != 200) {
-      throw ApiException('El servidor ha respost ${response.statusCode}.');
+      throw ApiException(
+        '${Strings.errServerAnswered} ${response.statusCode}.',
+        statusCode: response.statusCode,
+      );
     }
-    return HealthStatus.fromJson(jsonDecode(response.body) as Map<String, dynamic>);
+    return HealthStatus.fromJson(
+      jsonDecode(response.body) as Map<String, dynamic>,
+    );
   }
 }

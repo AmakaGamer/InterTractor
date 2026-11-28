@@ -1,21 +1,228 @@
 import 'package:flutter/material.dart';
 
+import 'src/api/rodi_api.dart';
+import 'src/capture/camera_capture_service.dart';
+import 'src/capture/image_processor.dart';
+import 'src/capture/quality_gate.dart';
+import 'src/l10n/strings.dart';
+import 'src/screens/capture_screen.dart';
 import 'src/screens/connection_screen.dart';
+import 'src/screens/review_screen.dart';
+import 'src/screens/vehicle_screen.dart';
+import 'src/screens/video_screen.dart';
+import 'src/state/inspection_controller.dart';
+import 'src/state/queue_store.dart';
+import 'src/state/upload_queue.dart';
 
 void main() => runApp(const RodiVisionApp());
 
-class RodiVisionApp extends StatelessWidget {
-  const RodiVisionApp({super.key});
+/// Builds the API for the address typed on the connection screen (injectable for tests).
+typedef RodiApiFactory = RodiApi Function(String baseUrl);
+
+/// Builds the capture controller (camera, queue, disk) around an API (injectable for tests).
+typedef ControllerFactory = Future<InspectionController> Function(RodiApi api);
+
+RodiApi _httpApi(String baseUrl) => HttpRodiApi(baseUrl);
+
+Future<InspectionController> _realController(RodiApi api) async {
+  final store = await FileQueueStore.inAppDocuments();
+  return InspectionController(
+    api: api,
+    queue: UploadQueue(api: api, store: store),
+    capture: CameraCaptureService(),
+    imageProcessor: NativeImageProcessor(),
+    qualityGate: const PassAllQualityGate(),
+  );
+}
+
+class RodiVisionApp extends StatefulWidget {
+  const RodiVisionApp({
+    super.key,
+    this.apiFactory = _httpApi,
+    this.controllerFactory = _realController,
+    this.videoMaxDuration,
+  });
+
+  final RodiApiFactory apiFactory;
+  final ControllerFactory controllerFactory;
+
+  /// Test hook; null keeps the 90 s production limit.
+  final Duration? videoMaxDuration;
+
+  @override
+  State<RodiVisionApp> createState() => _RodiVisionAppState();
+}
+
+class _RodiVisionAppState extends State<RodiVisionApp> {
+  final _navigator = GlobalKey<NavigatorState>();
+  InspectionController? _controller;
+  bool _opening = false;
+
+  /// A check-in was begun and not yet finalized: "Empezar" must not silently wipe it.
+  bool _inProgress = false;
+
+  NavigatorState get _nav => _navigator.currentState!;
+
+  @override
+  void dispose() {
+    _releaseController();
+    super.dispose();
+  }
+
+  void _releaseController() {
+    final old = _controller;
+    _controller = null;
+    _inProgress = false;
+    if (old != null) {
+      old.queue.dispose();
+      old.dispose();
+    }
+  }
+
+  /// "Continuar" on the connection screen: build services, restore a persisted check-in, offer to resume it.
+  Future<void> _onConnected(String baseUrl) async {
+    if (_opening) return;
+    _opening = true;
+    try {
+      _releaseController();
+      final controller = await widget.controllerFactory(
+        widget.apiFactory(baseUrl),
+      );
+      _controller = controller;
+      await controller.restore();
+      if (!mounted) return;
+      if (controller.hasInspection) {
+        final resume = await _askResume();
+        if (!mounted) return;
+        if (resume == true) {
+          _resume(controller);
+          return;
+        }
+        if (resume == null) return;
+      }
+      _openVehicle(controller);
+    } finally {
+      _opening = false;
+    }
+  }
+
+  Future<bool?> _askResume() {
+    return showDialog<bool>(
+      context: _nav.overlay!.context,
+      barrierDismissible: false,
+      builder: (context) => AlertDialog(
+        title: const Text(Strings.resumeTitle),
+        content: const Text(Strings.resumeBody),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            child: const Text(Strings.resumeNew),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(context).pop(true),
+            child: const Text(Strings.resumeContinue),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<bool?> _askInProgress() {
+    return showDialog<bool>(
+      context: _nav.overlay!.context,
+      barrierDismissible: false,
+      builder: (context) => AlertDialog(
+        title: const Text(Strings.inProgressTitle),
+        content: const Text(Strings.inProgressBody),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            child: const Text(Strings.inProgressNew),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(context).pop(true),
+            child: const Text(Strings.resumeContinue),
+          ),
+        ],
+      ),
+    );
+  }
+
+  void _resume(InspectionController controller) {
+    if (controller.videoQueued) {
+      _openReview(controller, replace: false);
+    } else {
+      _openCapture(controller);
+    }
+  }
+
+  void _openVehicle(InspectionController controller) {
+    _nav.push(
+      MaterialPageRoute<void>(
+        builder: (_) => VehicleScreen(
+          api: controller.api,
+          onStarted: (inspection) async {
+            if (_inProgress && controller.hasInspection) {
+              final keepCurrent = await _askInProgress();
+              if (!mounted) return;
+              if (keepCurrent != false) {
+                _resume(controller);
+                return;
+              }
+            }
+            await controller.begin(inspection);
+            if (mounted) _openCapture(controller);
+          },
+        ),
+      ),
+    );
+  }
+
+  void _openCapture(InspectionController controller) {
+    _inProgress = true;
+    _nav.push(
+      MaterialPageRoute<void>(
+        builder: (_) => CaptureScreen(
+          controller: controller,
+          videoMaxDuration: widget.videoMaxDuration ?? defaultVideoMaxDuration,
+          onFinished: () => _openReview(controller, replace: true),
+        ),
+      ),
+    );
+  }
+
+  void _openReview(InspectionController controller, {required bool replace}) {
+    _inProgress = true;
+    final route = MaterialPageRoute<void>(
+      builder: (_) => ReviewScreen(
+        controller: controller,
+        onFinalize: () => _finalize(controller),
+      ),
+    );
+    if (replace) {
+      _nav.pushReplacement(route);
+    } else {
+      _nav.push(route);
+    }
+  }
+
+  /// "Finalizar": back to the start of the stack and ready for the next check-in (the L4 report comes in M2).
+  void _finalize(InspectionController controller) {
+    _inProgress = false;
+    _nav.popUntil((route) => route.isFirst);
+    _openVehicle(controller);
+  }
 
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
-      title: 'Rodi Vision',
+      navigatorKey: _navigator,
+      title: Strings.appName,
       theme: ThemeData(
         colorScheme: ColorScheme.fromSeed(seedColor: const Color(0xFFF5C400)),
         useMaterial3: true,
       ),
-      home: const ConnectionScreen(),
+      home: ConnectionScreen(onContinue: _onConnected),
     );
   }
 }
