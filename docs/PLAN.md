@@ -70,12 +70,12 @@ Rule of thumb from RODI: *one level done well beats five half-done* — if a lev
 - [x] M0b: implement D-018 — `rodi.cli all testset/`, `results.csv`, `score.json` (`rodi/scoring.py`), `tests/fixtures/testset/` in `/preflight`
 - [x] M0: `rodi/contracts.py` + mocks for every level; CLI skeleton returns mock JSON (+ `rodi/services.py` registry, JSON Schemas in `docs/schema/`)
 - [x] M1: L1 parser (`205/55 R16 91V`, DOT `WWYY`, XL/ZR/M+S/LT…) + full load/speed tables + tests — *`decode_tyre_text` ready for L2 validation*
-- [ ] M1: L2 v1 — sidewall photo → VLM → parse/validate with L1; collect a few sidewall photos with labels — **TODO (human, blocked 2026-11-28: no photos yet)** *code done (`rodi/tyre/sidewall.py`, `eval/l1l2_eval.py`); TODO: collect ≥15 tyres + labels.csv, run smoke + eval, calibrate (plan step 6)*
+- [ ] M1: L2 v1 — sidewall photo → VLM → parse/validate with L1; collect a few sidewall photos with labels — **TODO (human, blocked 2026-11-28: no photos yet)** *code done (`rodi/tyre/sidewall.py`, `eval/l1l2_eval.py`); TODO: collect ≥15 tyres + labels.csv (skeleton: `eval/l1l2_labels_template.py`), run smoke + eval, calibrate (plan step 6)*
 - [x] M2: L5 frame sampling + blur filter (relative to video median) + dedupe — *`rodi/damage/frames.py`; batches of 6 frames instead of tiling (frames are ≤ 1280 px)*
 - [x] M2: L5 VLM detection → structured JSON (survey + detect batches + verify; side from geometry) — *`vlm_schema.py`, `prompts/`, `orientation.py`*
 - [x] M2: L5 cross-frame voting + dedupe by zone; best frame + crop as evidence — *`aggregate.py`, `evidence.py`, `walkaround.py`*
 - [x] M2: `eval/l5` — match (zone, timestamp) against `data/dataset/*.txt` — *baseline + E1/E2 logged in `docs/experiments/l5.md`*
-- [x] M3: robustness; stretch: check-in vs check-out diff — *L5: 78 adversarial tests, no-car → never clean/confirmed, CLI missing path → error row; L2: 24 end-to-end degraded-photo/impossible-answer tests (`tests/tyre/test_sidewall_robustness.py`, synthetic; recheck on real photos); diff done: `rodi/damage/diff.py` + `rodi.cli diff` (D-021, 44 tests, weights uncalibrated: no paired videos)*
+- [x] M3: robustness; stretch: check-in vs check-out diff — *L5: 78 adversarial tests, no-car → never clean/confirmed, CLI missing path → error row; L2: 24 end-to-end degraded-photo/impossible-answer tests (`tests/tyre/test_sidewall_robustness.py`, synthetic; recheck on real photos); diff done: `rodi/damage/diff.py` + `rodi.cli diff` (D-021, 44 tests, weights uncalibrated: no paired videos); pair eval ready: `eval/l5_diff_eval.py` on `data/own/walkaround_pairs/<car>/{checkin,checkout}.mp4 + new_damages.txt`*
 - [ ] M4: README sections — *A's done (run, `rodi.cli all`, L1/L2/L5 method + numbers, AI services table); B (L3) and C (API/app/report) placeholders marked in README*
 
 ## Workstream B — Tread depth (L3)
