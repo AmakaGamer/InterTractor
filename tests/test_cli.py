@@ -328,3 +328,15 @@ def test_level5_model_failure_writes_error_json_and_exits_0(
     assert result.status is Status.ERROR
     assert FlagCode.LLM_FAILED in {f.code for f in result.flags}
     assert result.video is None and result.damages == []
+
+
+def test_missing_path_among_existing_inputs_is_an_error_row_and_exit_0(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    real = touch(tmp_path / "real.jpg")
+    code, rows = run_cli(["2", str(real), str(tmp_path / "ghost.jpg"), "--mock"], capsys)
+    assert code == 0
+    by_id = {r["element_id"]: r for r in rows}
+    assert by_id["ghost"]["status"] == "error"
+    assert str(by_id["ghost"]["reason"]).startswith("input not found:")
+    assert by_id["real"]["status"] != "error"

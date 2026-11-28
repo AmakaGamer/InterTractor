@@ -39,6 +39,7 @@ from rodi.config import get_settings
 from rodi.contracts import (
     BBox,
     CarPart,
+    DamageStatus,
     Evidence,
     Flag,
     FlagCode,
@@ -958,6 +959,13 @@ class _Request:
     sha256: str | None
 
 
+NO_CAR_REASON = "no vehicle visible in the video (survey): zones not judged, review manually"
+NO_CAR_UNMEASURABLE_REASON = (
+    "no vehicle visible in the video and nothing detected: do the walk-around manually"
+)
+NO_CAR_MAX_CONFIDENCE = 0.2  # the survey can be wrong, so damages found stay but with little overall trust
+
+
 def _detect_failure_result(
     det: _Detection, ctx: _Context, req: _Request, survey_failed: bool
 ) -> WalkaroundResult:
@@ -1024,6 +1032,12 @@ def _analyse(
         evidence_lookup=_make_evidence_lookup(frames, writer, write_flags),
     )
     clean, unseen = clean_and_unseen_zones(visibility, clusters)
+    no_car = survey is not None and not survey.car_visible
+    if no_car:
+        # never declare zones clean about a car nobody saw; what detect did find stays, but only as pending
+        unseen = [z for z in CANONICAL_ZONES if z in clean or z in unseen]
+        clean = []
+        items = [updated(i, status=DamageStatus.PENDING_VERIFICATION) for i in items]
     survey_hero = survey.hero_frame_no if survey else None
     hero = _choose_hero_evidence(frames, views, survey_hero, writer, write_flags)
 
@@ -1082,14 +1096,22 @@ def _analyse(
         },
         condition_ran=cond.ran,
     )
+    if no_car and not clusters:
+        return _failed(
+            Status.UNMEASURABLE, NO_CAR_UNMEASURABLE_REASON, _dedupe(flags), meta,
+            element_id=req.element_id, kind=req.kind,
+        )  # fmt: skip
+    reason = _low_confidence_reason(det, ver, survey_reply.fail, cond) if any_failure else None
+    if no_car:
+        reason = NO_CAR_REASON + (f"; {reason}" if reason else "")
     return WalkaroundResult(
         element_id=req.element_id,
         kind=req.kind,
-        status=Status.LOW_CONFIDENCE if any_failure else Status.OK,
-        confidence=confidence,
-        needs_verification=any_failure or pending or bool(unseen),
+        status=Status.LOW_CONFIDENCE if any_failure or no_car else Status.OK,
+        confidence=min(confidence, NO_CAR_MAX_CONFIDENCE) if no_car else confidence,
+        needs_verification=any_failure or pending or bool(unseen) or no_car,
         flags=_dedupe(flags),
-        reason=_low_confidence_reason(det, ver, survey_reply.fail, cond) if any_failure else None,
+        reason=reason,
         meta=meta,
         video=VideoInfo(
             filename=video.name,
