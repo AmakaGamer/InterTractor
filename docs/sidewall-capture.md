@@ -25,6 +25,11 @@ Either one folder per tyre (`t07/size.jpg`, `t07/dot.jpg`, `t07/both.jpg`) or fl
 `file` is the path relative to the folder holding `labels.csv`.
 
 ## Labelling `labels.csv` (UTF-8)
+Start from a generated skeleton: `python eval/l1l2_labels_template.py data/own/sidewall` writes `labels.csv` with
+`file`, `tyre_id`, `shot`, `split` (every third tyre `held`) and distance/light hints from the file names
+(`size`, `dot`, `both`, `wide`, `torch`, `far`, `bad`); every label cell is left blank for you. It never
+overwrites an existing `labels.csv` (use `--force`).
+
 Read the label **from the physical tyre while touching the embossing**, never from the model output.
 
 Columns: `file,tyre_id,split,shot,size_text,vehicle_class,width_mm,aspect_ratio,construction,rim_in,load_index,`
