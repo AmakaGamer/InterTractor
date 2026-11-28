@@ -1,0 +1,259 @@
+{
+ "schema_version": "1.0",
+ "inspection_id": "6rh18e26xze4",
+ "kind": "check_in",
+ "created_at": "2026-11-28T17:28:40.190342Z",
+ "vehicle": {
+  "plate": "0000XXX",
+  "make_model": "Test Car",
+  "colour": null,
+  "mileage_km": null,
+  "order_number": null
+ },
+ "tyres": [
+  {
+   "position": "FL",
+   "sidewall": {
+    "schema_version": "1.0",
+    "status": "unmeasurable",
+    "confidence": 0.0,
+    "needs_verification": true,
+    "flags": [
+     {
+      "code": "mock_data",
+      "message": "Placeholder value from rodi/mocks.py",
+      "field": null
+     },
+     {
+      "code": "glare",
+      "message": null,
+      "field": null
+     }
+    ],
+    "reason": "Mock: sidewall text not readable",
+    "origin": "mock",
+    "meta": {
+     "method": "mock",
+     "model": null,
+     "prompt_version": null,
+     "input_sha256": [],
+     "elapsed_s": null,
+     "created_at": null,
+     "extra": {}
+    },
+    "level": 2,
+    "element_id": "6rh18e26xze4_FL",
+    "position": "FL",
+    "spec": null,
+    "transcription": null,
+    "field_confidence": {},
+    "source_files": [
+     "d95fd649e76343c091e03d04a963c06d.jpg"
+    ]
+   },
+   "tread": {
+    "schema_version": "1.0",
+    "status": "ok",
+    "confidence": 0.7,
+    "needs_verification": false,
+    "flags": [
+     {
+      "code": "mock_data",
+      "message": "Placeholder value from rodi/mocks.py",
+      "field": null
+     }
+    ],
+    "reason": null,
+    "origin": "mock",
+    "meta": {
+     "method": "mock",
+     "model": null,
+     "prompt_version": null,
+     "input_sha256": [],
+     "elapsed_s": null,
+     "created_at": null,
+     "extra": {}
+    },
+    "level": 3,
+    "element_id": "6rh18e26xze4_FL",
+    "position": "FL",
+    "zones": [
+     {
+      "zone": "inner",
+      "depth_mm": 4.6,
+      "uncertainty_mm": 0.4,
+      "confidence": 0.7,
+      "status": "ok",
+      "flags": [],
+      "category": "ok"
+     },
+     {
+      "zone": "centre",
+      "depth_mm": 4.9,
+      "uncertainty_mm": 0.4,
+      "confidence": 0.7,
+      "status": "ok",
+      "flags": [],
+      "category": "ok"
+     },
+     {
+      "zone": "outer",
+      "depth_mm": 4.8,
+      "uncertainty_mm": 0.4,
+      "confidence": 0.7,
+      "status": "ok",
+      "flags": [],
+      "category": "ok"
+     }
+    ],
+    "min_mm": 4.6,
+    "mean_mm": 4.8,
+    "category": "ok",
+    "wear": "even",
+    "source_files": [
+     "8fa59fdca6404833b1660198d605671f.jpg"
+    ]
+   }
+  },
+  {
+   "position": "FR",
+   "sidewall": null,
+   "tread": {
+    "schema_version": "1.0",
+    "status": "ok",
+    "confidence": 1.0,
+    "needs_verification": true,
+    "flags": [
+     {
+      "code": "near_threshold",
+      "message": "typed depth is near a traffic-light threshold",
+      "field": null
+     }
+    ],
+    "reason": null,
+    "origin": "manual",
+    "meta": {
+     "method": "manual",
+     "model": null,
+     "prompt_version": null,
+     "input_sha256": [],
+     "elapsed_s": null,
+     "created_at": "2026-11-28T17:28:52.241094Z",
+     "extra": {}
+    },
+    "level": 3,
+    "element_id": "6rh18e26xze4_FR",
+    "position": "FR",
+    "zones": [
+     {
+      "zone": "inner",
+      "depth_mm": 2.1,
+      "uncertainty_mm": 0.5,
+      "confidence": 1.0,
+      "status": "ok",
+      "flags": [],
+      "category": "change"
+     },
+     {
+      "zone": "centre",
+      "depth_mm": 3.0,
+      "uncertainty_mm": 0.5,
+      "confidence": 1.0,
+      "status": "ok",
+      "flags": [],
+      "category": "plan"
+     },
+     {
+      "zone": "outer",
+      "depth_mm": 2.6,
+      "uncertainty_mm": 0.5,
+      "confidence": 1.0,
+      "status": "ok",
+      "flags": [],
+      "category": "change"
+     }
+    ],
+    "min_mm": 2.1,
+    "mean_mm": 2.6,
+    "category": "change",
+    "wear": "even",
+    "source_files": []
+   }
+  },
+  {
+   "position": "RL",
+   "sidewall": null,
+   "tread": null
+  },
+  {
+   "position": "RR",
+   "sidewall": null,
+   "tread": {
+    "schema_version": "1.0",
+    "status": "ok",
+    "confidence": 0.7,
+    "needs_verification": false,
+    "flags": [
+     {
+      "code": "mock_data",
+      "message": "Placeholder value from rodi/mocks.py",
+      "field": null
+     }
+    ],
+    "reason": null,
+    "origin": "mock",
+    "meta": {
+     "method": "mock",
+     "model": null,
+     "prompt_version": null,
+     "input_sha256": [],
+     "elapsed_s": null,
+     "created_at": null,
+     "extra": {}
+    },
+    "level": 3,
+    "element_id": "6rh18e26xze4_RR",
+    "position": "RR",
+    "zones": [
+     {
+      "zone": "inner",
+      "depth_mm": 2.2,
+      "uncertainty_mm": 0.4,
+      "confidence": 0.7,
+      "status": "ok",
+      "flags": [],
+      "category": "change"
+     },
+     {
+      "zone": "centre",
+      "depth_mm": 2.5,
+      "uncertainty_mm": 0.4,
+      "confidence": 0.7,
+      "status": "ok",
+      "flags": [],
+      "category": "change"
+     },
+     {
+      "zone": "outer",
+      "depth_mm": 2.4,
+      "uncertainty_mm": 0.4,
+      "confidence": 0.7,
+      "status": "ok",
+      "flags": [],
+      "category": "change"
+     }
+    ],
+    "min_mm": 2.2,
+    "mean_mm": 2.4,
+    "category": "change",
+    "wear": "even",
+    "source_files": [
+     "f6d57753eb3242a690065800d809a92e.jpg"
+    ]
+   }
+  }
+ ],
+ "walkaround": null,
+ "recommendations": [],
+ "notes": null
+}

@@ -206,3 +206,24 @@ Template:
   or schema change; the demo can show `results.csv`/`score.json`; the app's manual edits stay `origin=manual`, which
   the CLI never produces. **A:** implement `all`, `results.csv`, scoring and a tiny `tests/fixtures/testset/` used
   by `/preflight`; README "How RODI grades us" section.
+
+## D-019 · Flutter capture flow (M1): in-app camera, persisted upload queue, Spanish UI
+- **When / who:** Sat, M1 · C
+- **Status:** active
+- **Decision:** the app (`app/`) shoots with the in-app `camera` package: per tyre FL → FR → RR → RL one sidewall +
+  one tread photo (up to 3 per slot via "Añadir otra"; the shot list is data in `ShotPlan`, easy to change once A/B
+  fix their protocols), then a 360° video, auto-stopped at 90 s, recorded with the camera re-opened at `ResolutionPreset.high`
+  (720p on CameraX, ~3 Mbps measured: 90 s ≈ 33 MB; `videoBitrate` is ignored by camera_android_camerax 0.6.19, so
+  4K would be ~580 MB). The plugin always attaches a muted audio track, so the app asks for the microphone permission
+  right before the first video; the track stays muted (no sound reaches the server/AI). Photos are downscaled on the phone
+  (`flutter_image_compress`, long edge ≤ 2576 px, JPEG). Each slot is uploaded as ONE bundle with all its photos
+  (a new shot waits for the previous request, then supersedes it). The upload queue is persisted with
+  `path_provider` and resumes after an app kill; retries 5xx/network with backoff, 4xx → manual retry or manual entry;
+  polling times out (3 min photos, 10 min video). Review screen shows + edits everything (typed code, 3 gauge depths,
+  damage confirm/reject). UI strings in Spanish in `app/lib/src/l10n/strings.dart`. State: plain ChangeNotifier.
+- **Why:** < 3 min hands-on (no app switching, receptionist never waits); a flaky Wi-Fi or a killed app loses
+  nothing; video stays under the 200 MB server cap; every value correctable (manual fallback).
+- **Alternatives:** system camera via `image_picker` (extra tap per shot, no overlays); in-memory queue (loses shots);
+  fixed 5 shots per tyre (too slow, guesses A/B's protocols).
+- **Impact:** B's tread protocol should define a fixed photo ORDER per tyre (the API renames files; order is kept).
+  A: sidewall gets 1–3 photos per tyre. Not yet verified on the real phone (checklist `.work/ux/C-m1-phone-checklist.md`).
