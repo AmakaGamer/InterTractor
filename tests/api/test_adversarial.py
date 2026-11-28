@@ -237,12 +237,18 @@ def test_odd_ids_in_tyre_codes_attachment_are_404(client: TestClient) -> None:
 # ------------------------------------------------------------------------------------------- uploads
 
 
-def test_heic_to_tyre_slot_is_accepted(client: TestClient) -> None:
+@pytest.mark.parametrize("brand", [b"heic", b"heix", b"mif1", b"msf1"])
+@pytest.mark.parametrize("slot", ["tread", "sidewall"])
+def test_heic_to_tyre_slot_is_415_with_clear_message(client: TestClient, brand: bytes, slot: str) -> None:
     insp_id = _create(client)
 
-    response = client.post(f"/inspections/{insp_id}/tyres/FL/tread", files=_img(media.heic_bytes()))
+    response = client.post(f"/inspections/{insp_id}/tyres/FL/{slot}", files=_img(media.ftyp(brand)))
 
-    assert response.status_code == 202
+    assert response.status_code == 415
+    error = _assert_typed_error(response)
+    assert error.code == "unsupported_media"
+    assert "HEIC" in error.message
+    assert not list((client.app.state.settings.upload_dir / insp_id).glob("*"))  # nothing left on disk
 
 
 @pytest.mark.parametrize(

@@ -53,7 +53,7 @@ def _problem(tmp_path: Path, files: list[FakeUpload], **kwargs: object) -> ApiPr
     [
         (media.jpeg_bytes(), MediaType.JPEG),
         (media.png_bytes(), MediaType.PNG),
-        (media.heic_bytes(), MediaType.HEIC),
+        (media.heic_bytes(), None),
         (media.mp4_bytes(), MediaType.MP4),
         (media.mov_bytes(), MediaType.MOV),
         (media.mov_atom_bytes(), MediaType.MOV),

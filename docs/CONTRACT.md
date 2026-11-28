@@ -106,7 +106,7 @@ invalid. Position (`FL/FR/RL/RR`) is inferred from the element id. When RODI tel
 | GET | `/health` | → `{status, service, version, schema_version, mocks, mocked: [...]}` |
 | POST | `/inspections` | `{vehicle?, kind?, notes?}` → 201 `Inspection` (FL, FR, RL, RR seeded, always sorted) |
 | GET | `/inspections/{id}` | → `Inspection` |
-| POST | `/inspections/{id}/tyres/{position}/sidewall` | multipart `files` 1–3 images (jpeg/png/heic) → 202 `Job` |
+| POST | `/inspections/{id}/tyres/{position}/sidewall` | multipart `files` 1–3 images (jpeg/png; HEIC → 415) → 202 `Job` |
 | POST | `/inspections/{id}/tyres/{position}/tread` | multipart `files` 1–3 images → 202 `Job` |
 | POST | `/inspections/{id}/walkaround` | multipart `file` 1 video (mp4/mov) → 202 `Job` |
 | GET | `/jobs/{job_id}` | → `Job` (`result` discriminated by `level`; `error.code=superseded` on DONE = re-GET the inspection) |
