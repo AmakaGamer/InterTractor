@@ -26,6 +26,8 @@ class Settings(BaseSettings):
     # L5 verify policy: "veto" = a confident not_damage drops the item; "promote_only" = verify can only confirm,
     # a not_damage verdict leaves the item pending for the receptionist (experiment l5-E2)
     l5_verify_mode: Literal["veto", "promote_only"] = "promote_only"  # E2: tune F1 0.08 -> 0.42
+    # E3b: one extra comparative call per video for lamps/mirrors/wheels (plan A-l5-e3); off until the tune decision
+    l5_condition_check: bool = False
     log_level: str = "INFO"
     use_mocks: bool = False  # RODI_USE_MOCKS=1 forces rodi/mocks.py everywhere (UI work, demos without keys)
     data_dir: Path = Path("data")

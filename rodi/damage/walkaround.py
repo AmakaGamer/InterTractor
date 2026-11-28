@@ -9,6 +9,10 @@ Honesty rules: an unusable video is ``unmeasurable`` and no model is called; no 
 ``error`` + ``llm_failed``; failed calls make the result ``low_confidence`` and zones nobody saw stay ``unseen``;
 free text from the model never reaches the output. Never raises: any unexpected exception becomes an ``error``.
 
+Optional condition check (``Settings.l5_condition_check``): one comparative call on <= 8 already-selected frames
+judging headlights, mirrors and wheels. Its findings are ordinary candidates tagged ``CandidateSource.CONDITION``: they
+never count as corroboration, are never sent to verify and are never confirmed (one opinion, not evidence).
+
 Hard call cap per video: ``MAX_CALLS_PER_VIDEO`` (enforced by ``_Budget``, not only by construction).
 """
 
@@ -17,6 +21,7 @@ from __future__ import annotations
 import functools
 import hashlib
 import logging
+import statistics
 import threading
 import time
 from collections import Counter, defaultdict
@@ -39,6 +44,7 @@ from rodi.contracts import (
     FlagCode,
     InspectionKind,
     Meta,
+    Severity,
     Side,
     Status,
     VideoInfo,
@@ -46,10 +52,15 @@ from rodi.contracts import (
     updated,
 )
 from rodi.damage.aggregate import (
+    DEFAULT_SAMPLE_INTERVAL_S,
     DROP_BELOW,
     MAX_EVIDENCE,
+    SHARP_MIN_REL,
+    SIDE_CONFLICT_CONF,
+    SYMMETRIC_PARTS,
     W_VERIFY,
     Candidate,
+    CandidateSource,
     Cluster,
     Verification,
     Visibility,
@@ -71,13 +82,21 @@ from rodi.damage.evidence import (
 from rodi.damage.frames import FrameSelection, SelectedFrame, decode_jpeg, select_frames
 from rodi.damage.orientation import SIDE_CONF_MIN, ResolvedView, resolve_damage_side, resolve_views
 from rodi.damage.vlm_schema import (
+    CONDITION_DEFECT,
+    CONDITION_PROMPT_VERSION,
     DETECT_PROMPT_DEFAULT,
     DETECT_PROMPTS,
+    MAX_CONDITION_IMAGES,
     MAX_DETECT_FRAMES,
     MAX_SURVEY_FRAMES,
     SURVEY_PROMPT_VERSION,
     VERIFY_PROMPT_VERSION,
     Condition,
+    ConditionImage,
+    ConditionPart,
+    ConditionRead,
+    ConditionVerdict,
+    DamageDetail,
     DamageRead,
     DetectBatchRead,
     FrameLabel,
@@ -89,6 +108,8 @@ from rodi.damage.vlm_schema import (
     Verdict,
     VerifyRead,
     ViewKind,
+    bbox_in_frame,
+    build_condition_prompt,
     build_detect_prompt,
     build_survey_prompt,
     build_verify_prompt,
@@ -112,7 +133,12 @@ DETECT_OVERLAP_FRAMES = 1  # plan s.1: a damage on a batch boundary is seen by t
 MAX_DETECT_CALLS = 16  # plan s.1 call budget
 MAX_VERIFY_CALLS = 10  # plan s.1 call budget
 SURVEY_CALLS = 1
-MAX_CALLS_PER_VIDEO = SURVEY_CALLS + MAX_DETECT_CALLS + MAX_VERIFY_CALLS  # = 27, plan s.1
+CONDITION_CALLS = 1  # plan E3b: one comparative lamps/mirrors/wheels call, only with l5_condition_check
+MAX_CALLS_PER_VIDEO = SURVEY_CALLS + MAX_DETECT_CALLS + CONDITION_CALLS + MAX_VERIFY_CALLS  # = 28, plan E3b
+CONDITION_MIN_CONF = 0.6  # guess; sweep 0.5/0.6/0.7 offline on the cached tune replies (plan E3b)
+CONDITION_RUN_GAP_S = (
+    3 * DEFAULT_SAMPLE_INTERVAL_S
+)  # guess: a gap this long is a new pass, not a dropped sample
 MAX_PARALLEL_CALLS = 4  # plan s.1 / llm-client rule: respect provider rate limits
 SURVEY_MAX_THUMBNAILS = 16  # plan s.1
 SURVEY_LONG_EDGE_PX = 512  # plan s.1
@@ -427,24 +453,34 @@ def _build_candidates(
         frame, view = frames[frame_no], views[frame_no]
         for damage in read.damages:
             side, conf = _candidate_side(damage, view)
-            x, y, w, h = damage.bbox
-            out.append(
-                Candidate(
-                    t_s=frame.t_s,
-                    frame_index=frame_no,
-                    part=damage.part,
-                    side=side,
-                    side_conf=conf,
-                    damage_type=damage.damage_type,
-                    detail=damage.detail,
-                    bbox=(x, y, w, h),
-                    model_conf=damage.confidence,
-                    lookalike=damage.lookalike_risk is not LookalikeRisk.NONE,
-                    severity=damage.severity,
-                    rel_sharpness=_unit(frame.rel_sharpness),
-                )
-            )
+            out.append(_candidate(damage, frame, frame_no, side, conf, CandidateSource.DETECT))
     return out
+
+
+def _candidate(
+    damage: DamageRead,
+    frame: SelectedFrame,
+    frame_no: int,
+    side: Side | None,
+    side_conf: float,
+    source: CandidateSource,
+) -> Candidate:
+    x, y, w, h = damage.bbox
+    return Candidate(
+        t_s=frame.t_s,
+        frame_index=frame_no,
+        part=damage.part,
+        side=side,
+        side_conf=side_conf,
+        damage_type=damage.damage_type,
+        detail=damage.detail,
+        bbox=(x, y, w, h),
+        model_conf=damage.confidence,
+        lookalike=damage.lookalike_risk is not LookalikeRisk.NONE,
+        severity=damage.severity,
+        rel_sharpness=_unit(frame.rel_sharpness),
+        source=source,
+    )
 
 
 def _unit(value: float) -> float:
@@ -477,6 +513,204 @@ def _build_visibility(
     return dict(seen)
 
 
+# ------------------------------------------------------------------------------------------------ condition
+
+# (part, views that show it, max images); plan E3b: one image per pass for lateral parts, two lamps in one front view
+CONDITION_TARGETS: tuple[tuple[ConditionPart, frozenset[ViewKind], int], ...] = (
+    (ConditionPart.HEADLIGHT, frozenset({ViewKind.FRONT, ViewKind.FRONT_CORNER}), 2),
+    (
+        ConditionPart.MIRROR,
+        frozenset({ViewKind.SIDE, ViewKind.FRONT_CORNER, ViewKind.FRONT, ViewKind.REAR_CORNER}),
+        2,
+    ),
+    (ConditionPart.FRONT_WHEEL, frozenset({ViewKind.SIDE, ViewKind.FRONT_CORNER, ViewKind.WHEEL_CLOSEUP}), 2),
+    (ConditionPart.REAR_WHEEL, frozenset({ViewKind.SIDE, ViewKind.REAR_CORNER, ViewKind.WHEEL_CLOSEUP}), 2),
+)
+
+
+def _eligible_condition_frames(
+    reads: dict[int, FrameRead], frames: Sequence[SelectedFrame]
+) -> dict[int, int]:
+    """Frame index -> number of model-reported image problems, for frames usable in the condition call.
+
+    Hard gates are only measured or disqualifying facts: decodable JPEG, measured ``rel_sharpness``, not
+    ``NOT_A_CAR``. The other reported problems are a preference (``_run_pick``), never a filter: detect reads
+    repeat them across whole batches (a dim garage gives ``too_dark`` on every frame), so filtering on them
+    removed every frame of real walk-arounds.
+    """
+    out: dict[int, int] = {}
+    for i, read in reads.items():
+        problems = set(read.image_problems)
+        if FrameProblem.NOT_A_CAR in problems or not 0 <= i < len(frames):
+            continue
+        if frames[i].rel_sharpness < SHARP_MIN_REL or not frames[i].jpeg:
+            continue
+        out[i] = len(problems)
+    return out
+
+
+def _split_runs(indices: Sequence[int], frames: Sequence[SelectedFrame]) -> list[list[int]]:
+    runs: list[list[int]] = []
+    for i in sorted(indices, key=lambda k: (frames[k].t_s, k)):
+        if runs and frames[i].t_s - frames[runs[-1][-1]].t_s <= CONDITION_RUN_GAP_S:
+            runs[-1].append(i)
+        else:
+            runs.append([i])
+    return runs
+
+
+def _run_pick(run: Sequence[int], frames: Sequence[SelectedFrame], problems_of: dict[int, int]) -> int:
+    """Among the run's frames with the fewest reported problems, the one nearest the run's median time.
+
+    Tie: lower frame index. The preference is per run, so a pass is never dropped for a problem it shares with
+    every other pass.
+    """
+    fewest = min(problems_of[i] for i in run)
+    cleanest = [i for i in run if problems_of[i] == fewest]
+    median_s = statistics.median(frames[i].t_s for i in run)
+    return min(cleanest, key=lambda i: (abs(frames[i].t_s - median_s), i))
+
+
+def _picks_for_target(
+    part: ConditionPart,
+    allowed: frozenset[ViewKind],
+    limit: int,
+    reads: dict[int, FrameRead],
+    views: dict[int, ResolvedView],
+    frames: Sequence[SelectedFrame],
+    problems_of: dict[int, int],
+) -> list[int]:
+    """Frame indices for one part: longest runs first (tie: earlier), one frame per run, lamps prefer FRONT."""
+    shows = [
+        i
+        for i, read in reads.items()
+        if i in problems_of
+        and part.car_part in read.visible_parts
+        and i in views
+        and views[i].view in allowed
+    ]
+    groups = [shows]
+    if part is ConditionPart.HEADLIGHT:
+        groups = [
+            [i for i in shows if views[i].view is ViewKind.FRONT],
+            [i for i in shows if views[i].view is not ViewKind.FRONT],
+        ]
+    picks: list[int] = []
+    for group in groups:
+        runs = sorted(_split_runs(group, frames), key=lambda r: (-len(r), frames[r[0]].t_s, r[0]))
+        for run in runs:
+            if len(picks) < limit:
+                picks.append(_run_pick(run, frames, problems_of))
+    return picks
+
+
+def pick_condition_images(
+    reads: dict[int, FrameRead], views: dict[int, ResolvedView], frames: Sequence[SelectedFrame]
+) -> list[ConditionImage]:
+    """<= ``MAX_CONDITION_IMAGES`` already-selected frames showing lamps, mirrors and wheels, sorted by frame.
+
+    Uses the detect reads (``visible_parts`` + resolved view), never ``Visibility``. Pure and deterministic; an
+    empty list means "nothing worth a call".
+    """
+    problems_of = _eligible_condition_frames(reads, frames)
+    parts_by_frame: dict[int, list[ConditionPart]] = {}
+    for part, allowed, limit in CONDITION_TARGETS:
+        for i in _picks_for_target(part, allowed, limit, reads, views, frames, problems_of):
+            if i in parts_by_frame or len(parts_by_frame) < MAX_CONDITION_IMAGES:
+                parts_by_frame.setdefault(i, []).append(part)
+    return [
+        ConditionImage(i, frames[i].t_s, views[i].view, tuple(parts_by_frame[i]))
+        for i in sorted(parts_by_frame)
+    ]
+
+
+@dataclass
+class _ConditionOutcome:
+    candidates: list[Candidate] = field(default_factory=list)
+    failures: Counter[_Fail] = field(default_factory=Counter)
+    models: list[str] = field(default_factory=list)
+    ignored: int = 0
+    ran: bool = False
+    verdicts: str = ""  # "<part>:<verdict>=<n>,..." sorted (traceability in meta; extra holds scalars only)
+
+
+def _condition_side(
+    part: ConditionPart, both_units: bool | None, view: ResolvedView, damage: DamageRead
+) -> tuple[Side | None, float]:
+    if both_units is True and part.car_part in SYMMETRIC_PARTS:
+        return Side.BOTH, 1.0 if view.view in _ANCHOR_VIEWS else SIDE_CONFLICT_CONF
+    return _candidate_side(damage, view)
+
+
+def _condition_candidates(
+    read: ConditionRead,
+    images: Sequence[ConditionImage],
+    views: dict[int, ResolvedView],
+    frames: Sequence[SelectedFrame],
+) -> tuple[list[Candidate], int]:
+    """Validated defects as candidates plus the number of judgements ignored (never silent)."""
+    out: list[Candidate] = []
+    seen: set[tuple[int, ConditionPart]] = set()
+    ignored = 0
+    for j in read.judgements:
+        image = images[j.image_no - 1] if j.image_no <= len(images) else None
+        key = (j.image_no, j.part)
+        if image is None or j.part not in image.parts or key in seen:
+            ignored += 1
+            continue
+        seen.add(key)
+        if j.verdict is not ConditionVerdict.DEFECT:
+            continue
+        box = _clamp_bbox(j.bbox) if j.bbox is not None and bbox_in_frame(j.bbox) else None
+        if box is None or j.confidence < CONDITION_MIN_CONF:
+            ignored += 1
+            continue
+        damage = DamageRead(
+            part=j.part.car_part,
+            vehicle_side=None,
+            detail=DamageDetail.NONE,
+            damage_type=CONDITION_DEFECT[j.part],
+            bbox=box,
+            confidence=j.confidence,
+            lookalike_risk=j.lookalike_risk,
+            severity=Severity.MINOR,
+        )
+        view = views[image.frame_no]
+        side, conf = _condition_side(j.part, j.both_units_affected, view, damage)
+        out.append(
+            _candidate(damage, frames[image.frame_no], image.frame_no, side, conf, CandidateSource.CONDITION)
+        )
+    return out, ignored
+
+
+def _run_condition(
+    ctx: _Context,
+    images: Sequence[ConditionImage],
+    views: dict[int, ResolvedView],
+    conditions: Sequence[Condition],
+    paint: PaintColour,
+) -> _ConditionOutcome:
+    """The one condition call (typed failures, never raises except the budget guard)."""
+    out = _ConditionOutcome(ran=True)
+    reply = _ask(
+        ctx,
+        prompt=build_condition_prompt(images, conditions, paint),
+        images=[ImageInput(ctx.frames[i.frame_no].jpeg) for i in images],
+        schema=ConditionRead,
+        version=CONDITION_PROMPT_VERSION,
+    )
+    read = reply.value
+    if not isinstance(read, ConditionRead):
+        out.failures[reply.fail or _Fail.INVALID] += 1
+        return out
+    if reply.model:
+        out.models.append(reply.model)
+    out.candidates, out.ignored = _condition_candidates(read, images, views, ctx.frames)
+    counts = Counter(f"{j.part.value}:{j.verdict.value}" for j in read.judgements)
+    out.verdicts = ",".join(f"{k}={n}" for k, n in sorted(counts.items()))
+    return out
+
+
 # ---------------------------------------------------------------------------------------------------- verify
 
 
@@ -495,9 +729,11 @@ def _bbox_of(candidate: Candidate) -> BBox:
     return BBox(x=x, y=y, w=w, h=h)
 
 
-def _distinct_best(cl: Cluster, limit: int) -> list[Candidate]:
+def _distinct_best(cl: Cluster, limit: int, *, detect_only: bool = False) -> list[Candidate]:
     picks: list[Candidate] = []
     for cand in best_candidates(cl, limit=len(cl.candidates)):
+        if detect_only and cand.source is not CandidateSource.DETECT:
+            continue
         if all(p.frame_index != cand.frame_index for p in picks):
             picks.append(cand)
         if len(picks) == limit:
@@ -524,7 +760,7 @@ def _verify_inputs(
 
 
 def _verify_one(ctx: _Context, cl: Cluster) -> _Reply[BaseModel]:
-    picks = _distinct_best(cl, VERIFY_CROP_FRAMES)
+    picks = _distinct_best(cl, VERIFY_CROP_FRAMES, detect_only=True)
     try:
         images, labels = _verify_inputs(ctx.frames, picks)
     except (InputQualityError, cv2.error):
@@ -543,7 +779,9 @@ def _select_for_verify(
     clusters: Sequence[Cluster], visibility: Visibility, conditions: Sequence[Condition]
 ) -> tuple[list[Cluster], int]:
     """Clusters worth a verify call, best provisional score first, capped; plus how many the cap left out."""
-    scored = [(score(cl, visibility, None, conditions), cl) for cl in clusters]
+    scored = [
+        (score(cl, visibility, None, conditions), cl) for cl in clusters if cl.n_detect_frames > 0
+    ]  # E3b: condition-only items are never verified (never confirmed either)
     worth = [(s, cl) for s, cl in scored if s + W_VERIFY >= DROP_BELOW]  # cannot be rescued: no call spent
     worth.sort(key=lambda item: (-item[0], item[1].ref))
     chosen = [cl for _, cl in worth[:MAX_VERIFY_CALLS]]
@@ -668,6 +906,7 @@ def _meta(
     answered: Sequence[str],
     primary_model: str | None,
     extra: dict[str, str | int | float | bool | None],
+    condition_ran: bool = False,
 ) -> Meta:
     models = sorted(set(answered))
     extra = dict(extra)
@@ -677,7 +916,10 @@ def _meta(
     return Meta(
         method=METHOD,
         model=answered[-1] if answered else None,
-        prompt_version=f"survey={SURVEY_PROMPT_VERSION};detect={_detect_version()};verify={VERIFY_PROMPT_VERSION}",
+        prompt_version=(
+            f"survey={SURVEY_PROMPT_VERSION};detect={_detect_version()};verify={VERIFY_PROMPT_VERSION}"
+            + (f";condition={CONDITION_PROMPT_VERSION}" if condition_ran else "")
+        ),
         input_sha256=[sha256] if sha256 else [],
         elapsed_s=round(time.monotonic() - started, 3),
         extra=extra,
@@ -743,7 +985,9 @@ def _analyse(
 ) -> WalkaroundResult:
     settings = get_settings()
     frames = selection.frames
-    ctx = _Context(llm, _Budget(MAX_CALLS_PER_VIDEO), frames, workers)
+    # the condition call only exists with the flag, so without it the cap stays at the 27 of D-016
+    call_cap = MAX_CALLS_PER_VIDEO if settings.l5_condition_check else MAX_CALLS_PER_VIDEO - CONDITION_CALLS
+    ctx = _Context(llm, _Budget(call_cap), frames, workers)
     survey_reply, _ = _run_survey(ctx)
     survey = survey_reply.value
     plan = plan_batches(len(frames))
@@ -757,7 +1001,14 @@ def _analyse(
     }
     conditions = [c for c in survey.conditions if c is not Condition.NONE] if survey else []
     visibility = _build_visibility(reads, views, frames)
-    clusters = cluster(_build_candidates(reads, views, frames))
+    candidates = _build_candidates(reads, views, frames)
+    cond = _ConditionOutcome()
+    cond_images = pick_condition_images(reads, views, frames) if settings.l5_condition_check else []
+    if cond_images:
+        paint = survey.paint_colour if survey else PaintColour.UNKNOWN
+        cond = _run_condition(ctx, cond_images, views, conditions, paint)
+        candidates.extend(cond.candidates)
+    clusters = cluster(candidates)
     ver = _run_verify(ctx, clusters, visibility, conditions)
 
     writer = ArtifactWriter(settings.output_dir, req.element_id, req.sha256 or "")
@@ -777,10 +1028,13 @@ def _analyse(
     hero = _choose_hero_evidence(frames, views, survey_hero, writer, write_flags)
 
     failures = (
-        det.failures + ver.failures + (Counter({survey_reply.fail: 1}) if survey_reply.fail else Counter())
+        det.failures
+        + ver.failures
+        + cond.failures
+        + (Counter({survey_reply.fail: 1}) if survey_reply.fail else Counter())
     )
     survey_models = [survey_reply.model] if survey_reply.model else []
-    answered = [*survey_models, *det.models, *ver.models]
+    answered = [*survey_models, *det.models, *cond.models, *ver.models]
     detect_share = det.batches_failed / det.batches_total
     coverage = 1.0 - len(unseen) / len(CANONICAL_ZONES)
     confidence = _unit(coverage * (1.0 - detect_share) * _quality_factor(selection))
@@ -793,13 +1047,13 @@ def _analyse(
                 code=FlagCode.PARTIAL_VIEW, message=f"{plan.skipped_frames} frames not analysed (call limit)"
             )
         )
-    if det.dropped_boxes or det.unexpected_frames:
-        flags.append(
-            Flag(
-                code=FlagCode.OTHER,
-                message=f"ignored {det.dropped_boxes} invalid boxes and {det.unexpected_frames} unexpected frame reads",
-            )
+    if det.dropped_boxes or det.unexpected_frames or cond.ignored:
+        message = (
+            f"ignored {det.dropped_boxes} invalid boxes and {det.unexpected_frames} unexpected frame reads"
         )
+        if cond.ignored:
+            message += f" and {cond.ignored} unusable condition judgements"
+        flags.append(Flag(code=FlagCode.OTHER, message=message))
     flags.extend(write_flags)
     any_failure = sum(failures.values()) > 0
     pending = any(i.status.value == "pending_verification" for i in items)
@@ -816,7 +1070,17 @@ def _analyse(
             "verify_rejections_kept": ver.demoted,
             "frames_analysed": len(reads),
             "skipped_frames": plan.skipped_frames,
+            **(
+                {
+                    "condition_calls": int(cond.ran),
+                    "condition_ignored": cond.ignored,
+                    "condition_verdicts": cond.verdicts,
+                }
+                if settings.l5_condition_check
+                else {}
+            ),
         },
+        condition_ran=cond.ran,
     )
     return WalkaroundResult(
         element_id=req.element_id,
@@ -825,7 +1089,7 @@ def _analyse(
         confidence=confidence,
         needs_verification=any_failure or pending or bool(unseen),
         flags=_dedupe(flags),
-        reason=_low_confidence_reason(det, ver, survey_reply.fail) if any_failure else None,
+        reason=_low_confidence_reason(det, ver, survey_reply.fail, cond) if any_failure else None,
         meta=meta,
         video=VideoInfo(
             filename=video.name,
@@ -842,7 +1106,9 @@ def _analyse(
     )
 
 
-def _low_confidence_reason(det: _Detection, ver: _VerifyOutcome, survey_fail: _Fail | None) -> str:
+def _low_confidence_reason(
+    det: _Detection, ver: _VerifyOutcome, survey_fail: _Fail | None, cond: _ConditionOutcome
+) -> str:
     parts: list[str] = []
     if det.batches_failed:
         parts.append(
@@ -852,6 +1118,8 @@ def _low_confidence_reason(det: _Detection, ver: _VerifyOutcome, survey_fail: _F
         parts.append(f"{sum(ver.failures.values())} verification calls failed (items stay pending)")
     if survey_fail is not None:
         parts.append("survey call failed (side confidence is lower)")
+    if sum(cond.failures.values()):
+        parts.append("condition check failed (lamps, mirrors and wheels only checked by the general pass)")
     return "needs verification: " + "; ".join(parts)
 
 

@@ -27,7 +27,7 @@ import logging
 import os
 import sys
 from collections import Counter
-from collections.abc import Callable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import date
 from itertools import pairwise
@@ -403,7 +403,7 @@ def score_pred_dir(
 
 
 @contextlib.contextmanager
-def cache_only_mode() -> Iterator[Counter[str]]:
+def cache_only_mode(allow_miss: Collection[str] = ()) -> Iterator[Counter[str]]:
     """Make every real-provider cache miss raise ``CacheMissError`` instead of calling the network.
 
     Patches, for the duration of the block (``rodi/llm.py`` is untouched, everything restored in ``finally``):
@@ -412,6 +412,9 @@ def cache_only_mode() -> Iterator[Counter[str]]:
     is wrapped to count calls where both providers missed. Yields a counter: ``misses`` (any provider cache miss,
     including ones the fallback then answered), ``unanswered`` (every provider failed; only counted when a
     fallback client was used, see ``fallback_client_calls``).
+
+    ``allow_miss``: schema class names (e.g. ``ConditionRead``) whose cache misses ARE sent live (the spend guard of
+    plan E3b: at most one live call per video, every other schema must hit the cache). ``stats["live"]`` counts them.
     """
     from rodi.llm import CachedVisionClient, FallbackVisionClient
 
@@ -420,7 +423,12 @@ def cache_only_mode() -> Iterator[Counter[str]]:
     original_generate = FallbackVisionClient.generate_structured
     stats: Counter[str] = Counter()
 
-    def refuse(*_args: Any, **_kwargs: Any) -> Any:
+    allowed = frozenset(allow_miss)
+
+    def refuse(self: Any, prompt: str, images: Any, schema: Any, *args: Any, **kwargs: Any) -> Any:
+        if getattr(schema, "__name__", None) in allowed:
+            stats["live"] += 1
+            return original_call(self, prompt, images, schema, *args, **kwargs)
         stats["misses"] += 1
         raise CacheMissError("LLM cache miss in --cache-only mode")
 
@@ -573,6 +581,13 @@ def _build_parser() -> argparse.ArgumentParser:
         "--run", action="store_true", help="analyse the videos with the registry engine, save to --pred-dir"
     )
     p.add_argument("--cache-only", action="store_true", help="with --run: LLM cache misses raise, no network")
+    p.add_argument(
+        "--allow-miss",
+        action="append",
+        default=[],
+        metavar="SCHEMA",
+        help="with --cache-only: cache misses of this schema (e.g. ConditionRead) are sent live; repeatable",
+    )
     p.add_argument("--provider", choices=("fake",), default=None, help="with --run: use the fake VLM client")
     p.add_argument("--split", choices=SPLITS, default="all")
     p.add_argument("--errors", action="store_true", help="list false positives / false negatives")
@@ -607,12 +622,14 @@ def main(argv: Sequence[str] | None = None, *, analyse: Callable[..., Walkaround
         if not cars:
             raise EvalInputError("no cars in this split")
         pred_dir: Path | None = args.pred_dir
+        if args.allow_miss and not (args.run and args.cache_only):
+            raise EvalInputError("--allow-miss needs --run --cache-only")
         if args.run:
             pred_dir = pred_dir or DEFAULT_RUN_DIR
             if args.provider == "fake":
                 use_fake_provider()
             with (
-                cache_only_mode()
+                cache_only_mode(args.allow_miss)
                 if args.cache_only
                 else contextlib.nullcontext(Counter[str]()) as cache_stats
             ):
@@ -626,6 +643,8 @@ def main(argv: Sequence[str] | None = None, *, analyse: Callable[..., Walkaround
                     else cache_stats["misses"]
                 )
                 print(f"cache misses: {cache_stats['misses']} (unanswered by any provider: {unanswered})")
+                if args.allow_miss:
+                    print(f"live calls allowed for {', '.join(args.allow_miss)}: {cache_stats['live']}")
         if pred_dir is None:
             raise EvalInputError("give --pred-dir DIR (saved results) or --run")
         scores, missing = score_pred_dir(gt, cars, pred_dir)
