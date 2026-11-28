@@ -67,3 +67,16 @@ Template:
 - **Why:** three parallel Claudes need the same quality bar and the same guardrails without spending tokens on re-orientation. Path-scoped rules load the spec for a level only when it is being worked on.
 - **Alternatives:** one shared CLAUDE.md only (more tokens per session, no enforcement).
 - **Impact:** each person copies their slot templates from `.claude/templates/` (see `.claude/README.md`) and runs `git config core.hooksPath .githooks` once.
+
+## D-008 · How the app reaches the backend (demo network)
+- **When / who:** Sat, M0 · C
+- **Status:** active
+- **Decision:** the API runs on a laptop with `uvicorn rodi.api:app --host 0.0.0.0 --port 8000`; the Android app
+  (demo phone is Android) calls it over the LAN. The base URL is set at build time with
+  `--dart-define=RODI_API_BASE=http://<laptop-ip>:8000` and can be edited on the app's first screen. Plain HTTP is
+  allowed **only in debug builds** (`android/app/src/debug/AndroidManifest.xml`); release builds stay HTTPS-only.
+  API settings use env vars with prefix `RODI_API_` (`rodi/api/settings.py`), e.g. `RODI_API_CORS_ORIGINS`.
+- **Why:** fastest working setup on the hackathon Wi-Fi; no keys or model calls on the phone (security rules).
+- **Alternatives:** HTTPS tunnel (ngrok/Tailscale Funnel) — fallback if the venue Wi-Fi isolates clients.
+- **Impact:** domain modules (A, B) only need to expose Python functions; C wires them into `rodi/api/`.
+  `rodi/__init__.py` was created by C as an empty package marker (A owns the rest of `rodi/`).
