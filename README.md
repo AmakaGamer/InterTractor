@@ -85,7 +85,8 @@ marked `origin: "mock"`: never use it for grading.
   deterministically: votes across frames, merging of one damage seen under different labels or sides, side from
   image geometry, and a status per item: `confirmed` only with ≥ 2 agreeing frames and a positive verification,
   otherwise `pending_verification`, as in RODI's own sheets. Each item has its best frame and a crop as evidence, a pin on
-  the top-down diagram, and "clean" and "not seen" zones are listed. The receptionist confirms or rejects each item in
+  the top-down diagram, and "clean" and "not seen" zones are listed (bonnet and roof are never declared clean: a
+  walk-around sees them at a grazing angle, D-022). The receptionist confirms or rejects each item in
   the app before the PDF is produced.
   Current accuracy on RODI's 5 sample videos (zone + time matching against their intake lists): **F1 0.61**
   (precision 0.63, recall 0.59), **recall 0.73 on high-confidence damages**, 0.67 on the car held out from tuning.

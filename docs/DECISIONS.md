@@ -244,3 +244,11 @@ Template:
 - **Alternatives:** greedy matching (fewer matches → more false "new"); image-level comparison of evidence crops (needs pairs and more API calls; possible v2); adding fields to `WalkaroundDiff` (contract change, not needed for v1).
 - **Impact:** **C:** if the app shows the diff, read `comparable` first; show items in `new_in_zone_not_confirmed_clean_at_check_in` / `new_pending_verification` as "posible daño nuevo (no verificable)" rather than "daño nuevo"; `matched_to_rejected_at_check_in` items are not new. Run the diff on the receptionist-reviewed check-in result so `review` decisions count.
 
+## D-022 · L5 never claims bonnet/roof clean (E4c)
+- **When / who:** Sat 23:00 · A
+- **Status:** active
+- **Decision:** `rodi.damage.aggregate.NEVER_CLEAN_PARTS = {bonnet, roof, roof_edge}`: when no damage is detected there they go to `unseen_zones`, never `clean_zones`. Score thresholds and weights stay unchanged (E4a/E4b/E4w: all at a local optimum, `docs/experiments/l5.md`).
+- **Why:** a handheld walk-around sees top surfaces at a grazing angle; on the tune cars half of the clean bonnet/roof claims hid a real damage (2/4 vs 9 % elsewhere). Contradictions 8 → 6 across the 5 cars, F1 unchanged (0.607).
+- **Alternatives:** more sharp frames per clean zone (contradiction rate flat, claims 73 → 25); also excluding lamps/mirrors/wheels (27 of 28 withdrawn claims were right).
+- **Impact:** **C:** "Sin daños apreciables en: …" never lists capó/techo; they appear among the not-verifiable zones. The check-in/out diff (D-021) therefore hedges any new bonnet/roof damage.
+

@@ -90,6 +90,10 @@ DETAIL_MIN_SHARE: Final = 0.5  # a sub-location is reported only if this share o
 
 MIN_SHARP_FRAMES_FOR_CLEAN: Final = 2  # plan S5 row
 SHARP_MIN_REL: Final = 0.5  # relative sharpness counted as "sharp enough to judge a zone"; guess, calibrate
+# Top surfaces are seen at a grazing angle from a handheld walk-around (~1.7 m): never claimed clean, listed unseen.
+# E4c (docs/experiments/l5.md): on the tune cars half of the "clean" bonnet/roof claims hid a real damage (2 of 4),
+# against 9 % for all other zones; more sharp frames did not help (contradictions are on well-seen zones).
+NEVER_CLEAN_PARTS: Final = frozenset({CarPart.BONNET, CarPart.ROOF, CarPart.ROOF_EDGE})
 
 # Split-cluster merge rules (plan A-l5-e3, E3a); calibrated on the 4 tune cars only, never on the held-out car.
 CENTRE_SIDED_PARTS: Final = frozenset(z.part for z in CANONICAL_ZONES if z.side is Side.CENTRE)  # bumpers
@@ -751,7 +755,8 @@ def clean_and_unseen_zones(
 ) -> tuple[list[CarZone], list[CarZone]]:
     """Canonical zones split into (clean, unseen); zones with any cluster (even dropped) are neither.
 
-    ``unseen``: fewer than MIN_SHARP_FRAMES_FOR_CLEAN sharp visible frames. ``clean``: seen well, no candidate.
+    ``unseen``: fewer than MIN_SHARP_FRAMES_FOR_CLEAN sharp visible frames, or a part we cannot judge from a
+    walk-around (``NEVER_CLEAN_PARTS``). ``clean``: seen well, no candidate.
     Pass ALL clusters (dropped included): a dropped doubt still means "not clean".
     """
     cls = list(clusters)
@@ -761,6 +766,9 @@ def clean_and_unseen_zones(
     unseen: list[CarZone] = []
     for zone in CANONICAL_ZONES:
         if any(part is zone.part and sides_compatible(side, zone.side) for part, side in seen_zones):
+            continue
+        if zone.part in NEVER_CLEAN_PARTS:
+            unseen.append(zone)
             continue
         samples = _visible_samples(visibility, zone.part, zone.side)
         sharp = sum(1 for q in samples.values() if q >= SHARP_MIN_REL)
