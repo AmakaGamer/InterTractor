@@ -65,11 +65,11 @@ Rule of thumb from RODI: *one level done well beats five half-done* — if a lev
 ---
 
 ## Workstream A — Tyre data & 360°
-**Status:** M0 contract done (D-009, D-010, `docs/CONTRACT.md`) · M1 L1 parser done (`rodi/tyre/`, D-011, 98% cov) · **Blockers:** RODI staff absent → CLI I/O assumed (D-010)
+**Status:** M0 contract done (D-009, D-010, `docs/CONTRACT.md`) · M1 L1 parser done (`rodi/tyre/`, D-011, 98% cov) · L2 v1 code + real Gemini/OpenAI client done offline (D-012, D-013) · **Blockers:** RODI staff absent → CLI I/O assumed (D-010); L2 accuracy unknown: needs sidewall photos in `data/own/sidewall/` (protocol `docs/sidewall-capture.md`) + `RODI_VLM_MODEL` confirmed via `pytest -m llm`
 - [ ] M0: ask RODI open questions (see CLAUDE.md), record answers in DECISIONS — *staff absent; assumptions in D-010, ask when back*
 - [x] M0: `rodi/contracts.py` + mocks for every level; CLI skeleton returns mock JSON (+ `rodi/services.py` registry, JSON Schemas in `docs/schema/`)
 - [x] M1: L1 parser (`205/55 R16 91V`, DOT `WWYY`, XL/ZR/M+S/LT…) + full load/speed tables + tests — *`decode_tyre_text` ready for L2 validation*
-- [ ] M1: L2 v1 — sidewall photo → VLM → parse/validate with L1; collect a few sidewall photos with labels
+- [ ] M1: L2 v1 — sidewall photo → VLM → parse/validate with L1; collect a few sidewall photos with labels — *code done (`rodi/tyre/sidewall.py`, `eval/l1l2_eval.py`); TODO: collect ≥15 tyres + labels.csv, run smoke + eval, calibrate (plan step 6)*
 - [ ] M2: L5 frame sampling + blur filter + tiling
 - [ ] M2: L5 VLM detection per frame → structured JSON (zone, type, bbox, confidence, timestamp)
 - [ ] M2: L5 cross-frame voting + dedupe by zone; best frame + crop as evidence

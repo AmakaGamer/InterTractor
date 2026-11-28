@@ -18,8 +18,8 @@ def run(text: str) -> TyreCodeResult:
     return tyre.parse_tyre_code(text, element_id="t_001", reference_date=REF)
 
 
-def test_exports_and_no_read_sidewall() -> None:
-    assert not hasattr(tyre, "read_sidewall")
+def test_exports_and_lazy_read_sidewall() -> None:
+    assert callable(tyre.read_sidewall)
     assert tyre.load_kg(91) == 615 and tyre.speed_kmh("V") == 240
 
 
