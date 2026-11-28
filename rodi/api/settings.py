@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 from functools import lru_cache
+from pathlib import Path
 
+from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -14,8 +16,20 @@ class ApiSettings(BaseSettings):
 
     # Origins allowed by CORS. The Android app doesn't need CORS; this is only for browser clients on the demo LAN.
     cors_origins: list[str] = []
-    # True while the domain modules (contracts, tyre, tread, damage) are still mocks.
-    mocks: bool = True
+    # One JSON file per inspection. Created lazily by the store, never at import time.
+    inspections_dir: Path = Path("data/inspections")
+    # Uploaded photos/videos, stored under server-generated names.
+    upload_dir: Path = Path("data/uploads")
+    # Per-file size caps in MiB (guesses sized for phone photos / short walk-around clips).
+    max_image_mb: int = Field(default=15, gt=0)
+    max_video_mb: int = Field(default=200, gt=0)
+    # Bounds concurrent background jobs (CPU and API spend).
+    max_concurrent_jobs: int = Field(default=2, gt=0)
+    # Unfinished (queued + running) jobs accepted before answering 429; protects disk and API spend (guess).
+    max_pending_jobs: int = Field(default=50, gt=0)
+    # Half-width (mm) of the interval stored for a hand-typed tread depth: the gauge resolution.
+    # Value is a guess, to agree with B (tread owner); it decides when a typed depth is "near a threshold".
+    manual_tread_uncertainty_mm: float = Field(default=0.5, gt=0)
 
 
 @lru_cache
