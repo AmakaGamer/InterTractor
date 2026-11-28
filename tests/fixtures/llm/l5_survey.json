@@ -1,0 +1,8 @@
+{"car_visible": true,
+ "frames": [
+  {"frame_no": 0, "view": "rear", "front_of_car": "away_from_camera"},
+  {"frame_no": 1, "view": "rear_corner", "front_of_car": "image_right"},
+  {"frame_no": 2, "view": "side", "front_of_car": "image_right"},
+  {"frame_no": 3, "view": "front_corner", "front_of_car": "toward_camera"}],
+ "walk_direction": "counter_clockwise", "loop_complete": null,
+ "conditions": ["wet", "strong_reflections"], "paint_colour": "white", "hero_frame_no": 2}

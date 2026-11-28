@@ -1,0 +1,10 @@
+{"frames": [
+ {"frame_no": 10, "view": "side", "front_of_car": "image_right",
+  "visible_parts": ["rear_door", "rear_wing", "rear_wheel"], "image_problems": [],
+  "damages": [
+   {"part": "rear_wing", "vehicle_side": "right", "detail": "corner", "damage_type": "scuff",
+    "bbox": [0.62, 0.40, 0.18, 0.12], "confidence": 0.82, "lookalike_risk": "none", "severity": "minor"},
+   {"part": "rear_door", "vehicle_side": null, "detail": "none", "damage_type": "scratch",
+    "bbox": [0.30, 0.35, 0.20, 0.03], "confidence": 0.25, "lookalike_risk": "reflection", "severity": "unknown"}]},
+ {"frame_no": 11, "view": "rear_corner", "front_of_car": "image_right",
+  "visible_parts": ["rear_wing", "tailgate"], "image_problems": ["glare"], "damages": []}]}

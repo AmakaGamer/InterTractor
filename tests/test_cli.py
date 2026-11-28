@@ -281,3 +281,50 @@ def test_level2_without_api_key_writes_error_json_and_exits_0(
         assert result.status is Status.ERROR and result.level == 2 and result.spec is None
         assert FlagCode.LLM_FAILED in {f.code for f in result.flags}
         assert result.reason and "not available" in result.reason
+
+
+def _synthetic_video(path: Path, duration_s: float = 10.0, fps: int = 10) -> Path:
+    import cv2
+    import numpy as np
+
+    writer = cv2.VideoWriter(str(path), cv2.VideoWriter_fourcc(*"mp4v"), fps, (480, 320))
+    for i in range(int(duration_s * fps)):
+        rng = np.random.default_rng(i // 5)  # a new scene every 0.5 s
+        small = rng.integers(0, 256, (40, 60), dtype=np.uint8)
+        writer.write(
+            cv2.cvtColor(cv2.resize(small, (480, 320), interpolation=cv2.INTER_NEAREST), cv2.COLOR_GRAY2BGR)
+        )
+    writer.release()
+    return path
+
+
+def test_level5_unusable_video_writes_unmeasurable_json_and_exits_0(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    bad = tmp_path / "broken.mp4"
+    bad.write_bytes(b"definitely not an mp4" * 50)
+    code, rows = run_cli(["5", str(bad)], capsys)
+    assert code == 0
+    assert len(rows) == 1
+    assert rows[0]["level"] == 5 and rows[0]["status"] == "unmeasurable" and rows[0]["reason"]
+
+
+def test_level5_model_failure_writes_error_json_and_exits_0(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    import rodi.damage.walkaround as wk
+    from rodi.config import Settings
+    from rodi.contracts import WalkaroundResult
+    from rodi.llm import FakeLLMClient
+
+    settings = Settings(_env_file=None, output_dir=tmp_path / "artefacts")  # type: ignore[call-arg]
+    monkeypatch.setattr(wk, "get_settings", lambda: settings)
+    monkeypatch.setattr(wk, "default_client", FakeLLMClient)  # no queued answers: every call fails
+    video = _synthetic_video(tmp_path / "car.mp4")
+    out = tmp_path / "out"
+    code, rows = run_cli(["5", str(video), "--out", str(out)], capsys)
+    assert code == 0
+    result = WalkaroundResult.model_validate_json((out / f"{rows[0]['element_id']}.json").read_text())
+    assert result.status is Status.ERROR
+    assert FlagCode.LLM_FAILED in {f.code for f in result.flags}
+    assert result.video is None and result.damages == []

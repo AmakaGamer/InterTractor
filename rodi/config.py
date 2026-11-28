@@ -21,6 +21,11 @@ class Settings(BaseSettings):
     vlm_fallback_provider: Literal["gemini", "openai"] | None = None
     vlm_fallback_model: str | None = None
     llm_cache_dir: Path = Path("data/cache/llm")
+    # L5 detect prompt version (rodi.damage.vlm_schema.DETECT_PROMPTS); experiments switch it via RODI_L5_DETECT_PROMPT
+    l5_detect_prompt: str = "l5-detect-v2"  # E1+E2: v2 kept (tune F1 0.42 -> 0.51)
+    # L5 verify policy: "veto" = a confident not_damage drops the item; "promote_only" = verify can only confirm,
+    # a not_damage verdict leaves the item pending for the receptionist (experiment l5-E2)
+    l5_verify_mode: Literal["veto", "promote_only"] = "promote_only"  # E2: tune F1 0.08 -> 0.42
     log_level: str = "INFO"
     use_mocks: bool = False  # RODI_USE_MOCKS=1 forces rodi/mocks.py everywhere (UI work, demos without keys)
     data_dir: Path = Path("data")
