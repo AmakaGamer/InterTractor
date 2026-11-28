@@ -1,0 +1,142 @@
+"""Frozen dataclasses for the L3 tread-depth pipeline (stage 2 and onward).
+
+All ``_px`` attributes are in pixels, ``_mm`` in millimetres, ``_rad`` in
+radians.  These types are **internal** to ``rodi.tread``; the Pydantic boundary
+is only the final :class:`~rodi.contracts.TreadResult`.
+"""
+
+from __future__ import annotations
+
+import logging
+import math
+from dataclasses import dataclass, field
+
+logger = logging.getLogger(__name__)
+
+
+# ---------------------------------------------------------------------------
+# Coin specification (physical constants for a €1 coin, measurable by calipers)
+# ---------------------------------------------------------------------------
+
+# Default values: €1 coin nominal dimensions (source: ECB specifications;
+# measure each individual coin to override for best accuracy).
+_DEFAULT_RIM_MM: float = 3.50  # coin rim height (mm) — plan §1
+_DEFAULT_DIAMETER_MM: float = 23.25  # coin nominal diameter (mm) — plan §1
+
+
+@dataclass(frozen=True)
+class CoinSpec:
+    """Physical specification of the reference coin (€1 defaults).
+
+    Override with per-coin caliper measurements for better scale accuracy.
+    Units: ``rim_mm`` and ``diameter_mm`` are in millimetres.
+    """
+
+    rim_mm: float = _DEFAULT_RIM_MM
+    diameter_mm: float = _DEFAULT_DIAMETER_MM
+
+
+# ---------------------------------------------------------------------------
+# Ellipse (detected coin shape in pixel space)
+# ---------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class Ellipse:
+    """An ellipse in pixel coordinates, semi-major axis always >= semi-minor.
+
+    ``a_px >= b_px`` is enforced in ``__post_init__``; if the caller supplies
+    ``a_px < b_px`` the axes are swapped and ``theta_rad`` is rotated by pi/2.
+
+    Units: ``cx_px``, ``cy_px``, ``a_px``, ``b_px`` in pixels; ``theta_rad``
+    in radians (angle of the semi-major axis from the positive x-axis).
+    """
+
+    cx_px: float
+    cy_px: float
+    a_px: float
+    b_px: float
+    theta_rad: float
+
+    def __post_init__(self) -> None:
+        if self.a_px < self.b_px:
+            # Swap axes and rotate angle by 90° to maintain the invariant.
+            orig_a = self.a_px
+            orig_b = self.b_px
+            object.__setattr__(self, "a_px", orig_b)
+            object.__setattr__(self, "b_px", orig_a)
+            object.__setattr__(self, "theta_rad", self.theta_rad + math.pi / 2.0)
+        if self.a_px <= 0 or self.b_px <= 0:
+            raise ValueError(f"Ellipse axes must be positive; got a={self.a_px}, b={self.b_px}")
+
+    @property
+    def aspect_ratio(self) -> float:
+        """Return b_px / a_px (∈ (0, 1]); 1.0 means a perfect circle."""
+        return self.b_px / self.a_px
+
+
+# ---------------------------------------------------------------------------
+# Coin detection result (output of stage 2)
+# ---------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class CoinDetection:
+    """Result of detecting a single coin candidate in an image.
+
+    ``fit_residual_px`` is the RMS distance from contour points to the fitted
+    ellipse (in pixels).  ``score`` ∈ [0, 1] ranks candidates: higher is better.
+    ``groove_idx`` is assigned in stage 4 (zone assignment); ``None`` here.
+    """
+
+    ellipse: Ellipse
+    fit_residual_px: float
+    score: float
+    groove_idx: int | None = field(default=None)
+
+
+# ---------------------------------------------------------------------------
+# Downstream stage types (declared here so all pipeline stages share one import)
+# ---------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class Groove:
+    """A longitudinal tread groove identified by stage 3.
+
+    ``axis_p1`` and ``axis_p2`` are (x, y) pixel coordinates of the groove
+    centreline's top and bottom endpoints.  ``rib_top_y_mean`` is the mean row
+    index of the rib surface on each side of the groove.
+    """
+
+    index: int
+    axis_p1: tuple[int, int]
+    axis_p2: tuple[int, int]
+    width_px: float
+    rib_top_y_mean: float
+
+
+@dataclass(frozen=True)
+class Scale:
+    """mm-per-pixel scale derived from a detected coin ellipse.
+
+    ``residual_px`` is the coin ellipse fit residual; it feeds the uncertainty
+    model in stage 4 (plan §4).
+    """
+
+    mm_per_px: float
+    residual_px: float
+
+
+@dataclass(frozen=True)
+class DepthEstimate:
+    """Single-zone tread-depth estimate from stage 6.
+
+    ``depth_mm`` is the pre-clamp depth; ``u_mm`` is one-sigma uncertainty
+    before calibration; ``flags`` lists any anomaly codes raised during
+    estimation (e.g. ``VALUE_CLAMPED``, ``METHODS_DISAGREE``).
+    """
+
+    depth_mm: float
+    u_mm: float
+    flags: tuple[str, ...]
