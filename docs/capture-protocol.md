@@ -115,3 +115,115 @@ Also keep a sidecar `data/own/tread/references.csv` with `reference, id, rim_mm_
 If a zone cannot be measured from any of the 1–3 photos, that zone's `ZoneDepth` is emitted with
 `status="unmeasurable"` and the matching flag; the tyre result sets `needs_verification=true` so the app offers
 manual gauge entry.
+
+## 7. Handoff to the app (what slot C must enforce before upload)
+
+This section is the contract between B (backend) and C (app). Every L3 photo
+has two gates: the on-phone advisory gate (fast, prevents obvious waste) and
+the server gate in `rodi/tread/quality.py` (authoritative: the one whose
+flags reach the `TreadResult`). The app does **not** block on its own gate;
+it offers "Usar igualmente" so a receptionist is never stuck (`ui-design-system`
+rule, D-034).
+
+### 7.1 Reason-code map: on-phone → `FlagCode` on `TreadResult`
+
+The app's `QualityReason` codes must line up with the backend `FlagCode` so
+that a receptionist retake prompt in the app and a flag in the final report
+tell the same story. Keep both in sync; any new reason code lands in both
+places in the same PR.
+
+| App `QualityReason` (`luma_quality.dart`) | Backend `FlagCode` (`rodi/contracts.py`) | Who detects it | Blocks upload? |
+|---|---|---|---|
+| `blurry` | `BLURRY` | both (phone Laplacian variance, backend Laplacian variance) | advisory on phone, blocks the measurement path server-side |
+| `dark` | `UNDEREXPOSED` | both (mean + p95 luma) | advisory on phone, blocks server-side |
+| `glare` | `GLARE` | both (clip fraction) | advisory on phone, backend only flags (does not block, per `quality.py` `usable` property) |
+| — *(new)* `tilt_wrong` | `WRONG_TILT` | **phone only** (IMU) — backend can't recover tilt from a still | advisory on phone (strong warn); server trusts the phone |
+| — *(no phone equivalent)* | `OVEREXPOSED` | backend only (mean luma ≥ 220) | server-side block |
+| — *(no phone equivalent)* | `LOW_RESOLUTION` | backend only (short side < 1200 px after EXIF rotate) | server-side block |
+| — *(no phone equivalent)* | `REFERENCE_NOT_FOUND` | backend only (coin detector) | server-side `unmeasurable` on that photo |
+| — *(no phone equivalent)* | `OBJECT_NOT_FOUND` | backend only (decode failure) | server-side error on that photo |
+
+Phone-side `QualityReason` is a stable string; rename needs a `/contract-change`
+because it also appears in the Spanish strings table (`strings.dart`).
+
+### 7.2 New: tilt check (D-033 is only enforceable on the phone)
+
+The visible-rim-band formula in `depth.py` needs an oblique shot. The
+backend cannot distinguish a top-down framing from an undetectable coin —
+both look the same. The **only** place tilt is knowable is the phone's IMU
+at the moment the shutter fires.
+
+Phone-side algorithm (one-shot, at shutter):
+
+1. Read the accelerometer vector `(ax, ay, az)` in device coordinates; if
+   the `sensors_plus` plugin is already wired for the walk-around ring, reuse
+   its stream.
+2. Compute pitch from gravity:
+   `pitch_deg = atan2(-az, sqrt(ax² + ay²)) × 180 / π`
+   (0° = phone flat on its back, 90° = phone vertical / portrait held
+   normally for a sidewall; 60° ≈ the camera looking "30° down from
+   vertical" that the capture protocol §1 wants).
+3. Accept `60° ≤ pitch_deg ≤ 70°` (i.e. 20°–30° from vertical). Warn
+   outside that band:
+   - `pitch_deg > 70°` → "Inclina el móvil ~30° hacia la rueda"
+     (receptionist holding the phone too vertically — too close to a
+     side-on shot).
+   - `pitch_deg < 60°` → "Inclínalo menos, no apuntes directo al suelo"
+     (receptionist shooting top-down — the depth signal collapses).
+4. The reason code is `tilt_wrong`; the backend `FlagCode` on the eventual
+   `TreadResult` is `WRONG_TILT`.
+5. The check runs **only** on tread shots (`ShotKind.treadFrontLeft` and
+   siblings), never on sidewall or walk-around.
+
+Advisory only, per the design system: "Repetir" is the primary action,
+"Usar igualmente" is the secondary action with Spanish copy already in
+`QualityReason` → `Strings.qualityHint`. Add one new string row for
+`tilt_wrong`.
+
+### 7.3 Thresholds and their provenance
+
+All five phone thresholds are **guesses until we run a calibration shoot**.
+This is not a regression from the backend's work — the backend thresholds
+in `rodi/tread/quality.py` are also calibrated on tread photos, not
+sidewall photos, so cross-applying them would be wrong. The handoff is:
+
+| Threshold | Current value | Source | Recalibrate on |
+|---|---|---|---|
+| `QualityThresholds.minSharpness` | 12 | guess (D-034) | the 60 sidewall photos + any new tread photos from the demo-prep shoot |
+| `QualityThresholds.darkMean` | 28 | guess (D-034) — tyres are naturally dark | same |
+| `QualityThresholds.darkP95` | 70 | guess (D-034) | same |
+| `QualityThresholds.maxClipped` | 0.22 | guess (D-034) | same |
+| *(new)* tilt band | 60°–70° | derived from capture-protocol §1 "~30° tilt" (geometry) | one tread-shoot session with the phone held at known angles |
+
+Record every tuning run in `docs/experiments/l3.md` even when the eval is
+L2 — the gate is shared.
+
+### 7.4 What the backend does with the phone's flags
+
+The app uploads the photo **plus** the list of phone-side flags it raised
+(whether or not the receptionist used "Usar igualmente"). The backend
+preserves those flags on the `TreadResult`: a receptionist override on an
+obviously blurry shot still shows up in the audit trail, and the report
+can say "medido con reserva" rather than silently trusting the override.
+
+This behaviour is not yet wired. Current state: the app discards the
+verdict after showing the warning; the backend re-measures from scratch.
+Minimal wire-in when we next touch the API:
+
+- `POST /inspections/{id}/photos` accepts an optional
+  `phone_quality: {reason: str, overridden: bool}` field.
+- `rodi/tread/measure.py` merges that into the per-image `Flag` list with
+  `message="receptionist_override"` when `overridden=true`.
+- No contract change (`TreadResult.flags` is already `list[Flag]`), so no
+  `/contract-change` needed; add a `D-NNN` describing the merge rule.
+
+### 7.5 Out of scope for this handoff
+
+- Real-time tilt indicator (a live bubble that updates at 30 Hz) — the
+  shutter-time one-shot above is enough for the demo. A live indicator is
+  a stretch goal for after the hackathon.
+- Server-side check that the phone IMU report is plausible (e.g. a frozen
+  value across every photo = phone lying flat on the counter). Trust the
+  phone until we have evidence of fraud.
+- LiDAR depth cue on iPhone Pro models (CLAUDE.md L3 hint). Out of scope:
+  not in every phone, and not reproducible on Android.
