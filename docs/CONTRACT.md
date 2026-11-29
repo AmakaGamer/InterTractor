@@ -125,7 +125,7 @@ matched case-insensitively without extension; blank-cell rules in `tests/fixture
 | POST | `/inspections` | `{vehicle?, kind?, notes?}` → 201 `Inspection` (FL, FR, RL, RR seeded, always sorted) |
 | GET | `/inspections/{id}` | → `Inspection` |
 | POST | `/inspections/{id}/tyres/{position}/sidewall` | multipart `files` 1–3 images (jpeg/png; HEIC → 415) → 202 `Job` |
-| POST | `/inspections/{id}/tyres/{position}/tread` | multipart `files` 1–3 images → 202 `Job` |
+| POST | `/inspections/{id}/tyres/{position}/tread` | multipart `files` 1–3 images, optional repeated `zones` (`inner\|centre\|outer`, same order as `files`, D-043; unknown → ignored, never 422) → 202 `Job` |
 | POST | `/inspections/{id}/walkaround` | multipart `file` 1 video (mp4/mov) → 202 `Job` |
 | GET | `/jobs/{job_id}` | → `Job` (`result` discriminated by `level`; `error.code=superseded` on DONE = re-GET the inspection) |
 | POST | `/tyre-codes` | `{text, inspection_id?, position?}` → `TyreCodeResult` (L1, sync; stored in the sidewall slot only if ok/low_confidence) |

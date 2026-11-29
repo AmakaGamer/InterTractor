@@ -78,6 +78,7 @@ Rule of thumb from RODI: *one level done well beats five half-done* — if a lev
 - [x] M2: `eval/l5` — match (zone, timestamp) against `data/dataset/*.txt` — *baseline + E1/E2 logged in `docs/experiments/l5.md`*
 - [x] M3: robustness; stretch: check-in vs check-out diff — *L5: 78 adversarial tests, no-car → never clean/confirmed, CLI missing path → error row; L2: 24 end-to-end degraded-photo/impossible-answer tests (`tests/tyre/test_sidewall_robustness.py`, synthetic; recheck on real photos); diff done: `rodi/damage/diff.py` + `rodi.cli diff` (D-021, 44 tests, weights uncalibrated: no paired videos); pair eval ready: `eval/l5_diff_eval.py` on `data/own/walkaround_pairs/<car>/{checkin,checkout}.mp4 + new_damages.txt`*
 - [x] M3b: L5 E5 (stronger model, clean-zone rule), diff calibration, L2 model upgrade — *D-036/D-037/D-038; logs in `docs/experiments/l5.md`, `l2.md`*
+- [x] M3c: D-043 zone tag — contract `zones=`, CLI reads each photo's zone from its name (`testset/l3/<tyre>/inner.jpg`…), API `zones` form field; only C's 3-shot tread step in the app left
 - [ ] M4: README sections — *A's done (run, `rodi.cli all`, L1/L2/L5 method + numbers, AI services table); B (L3) and C (API/app/report) placeholders marked in README*
 
 ## Workstream B — Tread depth (L3)

@@ -498,7 +498,7 @@ Template:
 
 ## D-043 · L3: every tread photo carries its zone end to end (`zones=`); zoned `testset/l3/` layout
 - **When / who:** Sun 2026-11-29 · A (contract, CLI) on B's proposal (drafted as "D-039" before C took that number)
-- **Status:** active for A's and B's parts; C's API/app part pending
+- **Status:** active (contract, L3, CLI, API field); the app's 3-shot tread step (C) pending
 - **Decision:**
   1. **Contract (A, additive, `SCHEMA_VERSION` stays `1.0`, no output change):** `TreadMeasurer.__call__` gains
      `zones: Sequence[TreadZone | None] | None = None`, parallel to `images` (`zones[i]` = groove the coin sits in on
@@ -512,7 +512,7 @@ Template:
      `scoring.zone_key`; the CLI passes `zones=` **only when at least one photo is tagged**, so measurers without the
      argument keep working. `l3/FL/FL_inner.jpg` is now tyre `FL` (was `FL_FL`, which never matched its labels).
      Untagged layouts of D-010/D-018 (`l3/FL/1.jpg`) still work, with guessed zones.
-  4. **API + app (C, pending):** optional repeated multipart field `zones` on
+  4. **API (done on `a/d039-zones`, in C's `rodi/api/` for C to review) + app (C, pending):** optional repeated multipart field `zones` on
      `POST /inspections/{id}/tyres/{position}/tread` (one per file, same order; missing/invalid → `None`, never 422)
      forwarded as `services.measure_tread(..., zones=...)`; the app's tread step becomes 3 guided shots per tyre
      ("Moneda de 2 € en el surco interior / central / exterior", coin face toward the camera, no tilt), each upload
@@ -525,5 +525,5 @@ Template:
   keep guessing (wrong per-zone values in the graded run).
 - **Impact:** **A:** done here (contract, mock, CLI, fixture tyre `l3/RL/`, README, `docs/CONTRACT.md`).
   **B:** merge PR #1 first (the real `measure_tread` needs the argument before the CLI sends it for tagged photos);
-  run `/eval-l3`. **C:** API field + 3-shot tread step; until then app readings come back `low_confidence` /
-  needs verification. **Graders:** name tread photos by groove.
+  run `/eval-l3`. **C:** review the API field; build the 3-shot tread step that sends `zones`; until then app readings come back
+  `low_confidence` / needs verification. **Graders:** name tread photos by groove.
