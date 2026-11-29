@@ -440,8 +440,16 @@ Template:
 
 ## D-038 · L5 damage location: coarse-to-fine zoom call per damage; no circle when it cannot be located
 - **When / who:** Sun 2026-11-29 · C (in A's engine, at the user's request; A to review)
-- **Status:** active
+- **Status:** superseded by D-039 (the "no circle" rule only; the zoom call stays)
 - **Decision:** after aggregation, the best evidence frame of each final damage is cropped around the detect box (`rodi/damage/refine.py`, prompt `l5-refine-v1`) and the vision model is asked once, with that one image, for a tight box. Plausible box → it replaces the detect box (circle and crop move there). "Not visible" or a box over half the zoom → the evidence keeps the frame but has no box and no crop: the PDF prints "Ubicación exacta sin confirmar · ver plano", the app shows the frame. Failed call → detect box kept. At most `MAX_REFINE_CALLS` = 12 per video (call cap 27 → 39). Setting `RODI_L5_REFINE_BOXES` (default true). No contract change (`Evidence.bbox` was already optional); `meta.extra.refine_*` counts and `meta.prompt_version` record it.
 - **Why:** users saw the damage named correctly but circled in the wrong place (wheel, floor). Detect boxes from multi-frame calls are unreliable; a zoomed single-image call puts ~9 of 15 on the damage (was ~4) and removes the confident-but-wrong circles (experiment l5-E5).
 - **Alternatives:** grid overlay, lettered cells, full gpt-5.4, local Qwen2.5-VL 3B (Ollama), Gemini native boxes (quota exhausted): all tried in l5-E5, worse or unavailable. Retry Gemini boxes for this one step when its quota allows.
 - **Impact:** **A:** review `refine.py` and the hook in `walkaround.py` (`_make_refiner`, `_make_evidence_lookup`); old-pipeline tests now build `Settings(..., l5_refine_boxes=False)`. **C:** PDF caption reworded. **All:** L5 runs make up to ~8 more model calls per car.
+
+## D-039 · L5: every damage always has a circle (supersedes the "no circle" rule of D-038)
+- **When / who:** Sun 2026-11-29 · C (user decision)
+- **Status:** active
+- **Decision:** the zoom call of D-038 always yields a box. Prompt `l5-refine-v2` asks for the best guess even when the model is unsure; "not visible" → that guess is used, a box over half the zoom → used as is (broad but on the area), failed call or malformed box → the detect box is kept. `Evidence.bbox` and the crop are therefore always present for engine results; `meta.extra.refine_{refined,vague,not_found,failed}` still says how sure each circle is.
+- **Why:** the user (product owner) requires a circle on every damage, as accurate as possible: an intake sheet without a marked spot is not acceptable.
+- **Alternatives:** no circle when unsure (D-038, rejected by the user); a wider "approximate" ring (would need a contract field to tell the PDF/app; not now).
+- **Impact:** **A:** review; **C:** the PDF "Ubicación exacta sin confirmar" caption now only appears for results without a box (mocks/legacy). Unsure circles are not visually distinguished yet.
