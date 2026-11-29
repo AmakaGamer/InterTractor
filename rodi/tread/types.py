@@ -40,6 +40,30 @@ class CoinSpec:
     diameter_mm: float = _DEFAULT_DIAMETER_MM
 
 
+# Nominal specs for the two coins we actually use as references.
+# €1: 23.25 mm diameter, 3.5 mm rim (nickel-brass outer ring, cupronickel core).
+# €2: 25.75 mm diameter, ~3.0 mm rim (cupronickel outer ring, nickel-brass core).
+# Sources: European Central Bank coin specifications.
+COIN_EUR1: CoinSpec = CoinSpec(rim_mm=3.50, diameter_mm=23.25)
+COIN_EUR2: CoinSpec = CoinSpec(rim_mm=3.00, diameter_mm=25.75)
+
+_REFERENCE_TO_SPEC: dict[str, CoinSpec] = {
+    "coin_eur1": COIN_EUR1,
+    "coin_eur2": COIN_EUR2,
+}
+
+
+def coin_spec_for_reference(reference: str) -> CoinSpec:
+    """Resolve a ``labels.csv`` ``reference`` value to a :class:`CoinSpec`.
+
+    Empty string or any unknown token falls back to :data:`COIN_EUR1` so the
+    pipeline retains its historical default when the column is absent. Known
+    tokens: ``coin_eur1``, ``coin_eur2`` (case-insensitive, whitespace trimmed).
+    """
+    key = (reference or "").strip().lower()
+    return _REFERENCE_TO_SPEC.get(key, COIN_EUR1)
+
+
 # ---------------------------------------------------------------------------
 # Ellipse (detected coin shape in pixel space)
 # ---------------------------------------------------------------------------

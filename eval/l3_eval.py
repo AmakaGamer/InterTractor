@@ -24,11 +24,12 @@ from pathlib import Path
 from rodi.contracts import (
     ZONE_ORDER,
     Status,
-    TreadMeasurer,
     TreadZone,
     TyrePosition,
 )
 from rodi.services import get_services
+from rodi.tread.measure import measure_tread as _measure_tread
+from rodi.tread.types import CoinSpec, coin_spec_for_reference
 
 logger = logging.getLogger(__name__)
 
@@ -112,12 +113,20 @@ def _group_by_tyre(rows: Sequence[LabelRow]) -> dict[str, list[LabelRow]]:
 
 
 def _tyre_photo_paths(tyre_rows: Sequence[LabelRow], photos_root: Path, tyre_id: str) -> list[Path]:
+    """Resolve the unique photo paths for a tyre.
+
+    ``photo_files`` entries are relative to ``photos_root``; the per-capture-type
+    subfolder (e.g. ``tyre1_coin/``, ``tyre1_30degree/``) is encoded in the entry
+    itself, since one tyre's shots live under several folders. ``tyre_id`` is
+    kept as a grouping key for error reporting, not a path segment.
+    """
+    del tyre_id
     seen: list[str] = []
     for r in tyre_rows:
         for name in r.photo_files:
             if name not in seen:
                 seen.append(name)
-    return [photos_root / tyre_id / name for name in seen]
+    return [photos_root / name for name in seen]
 
 
 def _mean(xs: Iterable[float]) -> float | None:
@@ -125,16 +134,47 @@ def _mean(xs: Iterable[float]) -> float | None:
     return sum(values) / len(values) if values else None
 
 
+def _coin_spec_for_tyre(tyre_rows: Sequence[LabelRow]) -> CoinSpec:
+    """Resolve a single CoinSpec for a tyre from its labelled rows.
+
+    Takes the first non-empty ``reference`` token; empty/unknown fall back to
+    the €1 nominal spec via :func:`coin_spec_for_reference`. If the tyre's
+    rows disagree on a known reference, this returns the first listed and the
+    disagreement is logged.
+    """
+    refs = [r.reference.strip().lower() for r in tyre_rows if r.reference.strip()]
+    unique = set(refs)
+    if len(unique) > 1:
+        logger.warning("tyre has mixed coin references %s; using %s", unique, refs[0])
+    return coin_spec_for_reference(refs[0] if refs else "")
+
+
 def evaluate(
-    rows: Sequence[LabelRow], photos_root: Path, measurer: TreadMeasurer, *, method: str
+    rows: Sequence[LabelRow],
+    photos_root: Path,
+    measurer: object | None = None,
+    *,
+    method: str,
 ) -> EvalReport:
-    """Run ``measurer`` on every tyre in ``rows`` and compute the metrics."""
+    """Run the L3 measurer on every tyre in ``rows`` and compute the metrics.
+
+    By default, calls :func:`rodi.tread.measure.measure_tread` directly with a
+    per-tyre :class:`CoinSpec` resolved from the ``reference`` column (so €2
+    rows use €2 nominal rim/diameter). Pass ``measurer`` to inject a fake for
+    the metric-logic tests; a positional measurer takes the old protocol
+    signature (``images, element_id=..., position=...``) and does not receive
+    ``coin_spec``.
+    """
     errors: list[ZoneError] = []
     by_tyre = _group_by_tyre(rows)
     for tyre_id, tyre_rows in by_tyre.items():
         photos = _tyre_photo_paths(tyre_rows, photos_root, tyre_id)
         position = next((r.position for r in tyre_rows if r.position is not None), None)
-        result = measurer(photos, element_id=tyre_id, position=position)
+        if measurer is None:
+            coin_spec = _coin_spec_for_tyre(tyre_rows)
+            result = _measure_tread(photos, element_id=tyre_id, position=position, coin_spec=coin_spec)
+        else:
+            result = measurer(photos, element_id=tyre_id, position=position)  # type: ignore[operator]
         predicted = {z.zone: (z.depth_mm, z.status) for z in result.zones}
         for r in tyre_rows:
             pred_mm, status = predicted.get(r.zone, (None, result.status))
@@ -258,9 +298,13 @@ def main(argv: Sequence[str] | None = None) -> int:
             file=sys.stderr,
         )
         return 1
+    # L3 accuracy eval always calls the real measurer directly (coin_spec per
+    # tyre); the services registry's mock swap is irrelevant to measurement.
     services = get_services()
-    method = "mock" if "measure_tread" in services.mocked else "rodi.tread.measure_tread"
-    report = evaluate(rows, args.photos_root, services.measure_tread, method=method)
+    if "measure_tread" in services.mocked:
+        logger.warning("services.measure_tread is a mock; eval ignores it and runs the real pipeline")
+    method = "rodi.tread.measure_tread"
+    report = evaluate(rows, args.photos_root, method=method)
     if args.json:
         print(json.dumps(report_as_json(report), indent=2, sort_keys=True))
     else:
