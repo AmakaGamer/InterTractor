@@ -134,9 +134,17 @@ def read_sidewall(
 
 
 def measure_tread(
-    images: Sequence[Path], *, element_id: str, position: TyrePosition | None = None
+    images: Sequence[Path],
+    *,
+    element_id: str,
+    position: TyrePosition | None = None,
+    zones: Sequence[TreadZone | None] | None = None,
 ) -> TreadResult:
-    """Mock L3: base depth 1.2-7.9 mm from the hash, small per-zone offsets; "bad" ids -> unmeasurable."""
+    """Mock L3: base depth 1.2-7.9 mm from the hash, small per-zone offsets; "bad" ids -> unmeasurable.
+
+    ``zones`` (D-043) is accepted and ignored: the mock always fills all three zones.
+    """
+    del zones  # protocol argument only
     if _forced_failure(element_id):
         failed = TreadResult.failed(
             element_id=element_id,
@@ -150,7 +158,7 @@ def measure_tread(
     seed = _seed(element_id, *(p.name for p in images))
     base_mm = 1.2 + (seed % 68) / 10
     offsets = {TreadZone.INNER: -0.3, TreadZone.CENTRE: 0.0, TreadZone.OUTER: -0.1}
-    zones = [
+    zone_depths = [
         ZoneDepth(
             zone=zone,
             depth_mm=max(base_mm + off, 0.0),
@@ -165,11 +173,11 @@ def measure_tread(
         position=position,
         status=Status.OK,
         confidence=0.7,
-        needs_verification=any(z.near_threshold for z in zones),
+        needs_verification=any(z.near_threshold for z in zone_depths),
         flags=[_MOCK_FLAG],
         origin=Origin.MOCK,
         meta=_meta(),
-        zones=zones,
+        zones=zone_depths,
         source_files=[p.name for p in images],
     )
 

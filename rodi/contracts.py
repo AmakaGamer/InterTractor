@@ -863,8 +863,14 @@ class SidewallReader(Protocol):
 
 
 class TreadMeasurer(Protocol):
+    # ``zones`` (D-043): one entry per image, parallel to ``images``; ``None`` = groove unknown.
     def __call__(
-        self, images: Sequence[Path], *, element_id: str, position: TyrePosition | None = None
+        self,
+        images: Sequence[Path],
+        *,
+        element_id: str,
+        position: TyrePosition | None = None,
+        zones: Sequence[TreadZone | None] | None = None,
     ) -> TreadResult: ...
 
 
