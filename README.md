@@ -8,7 +8,7 @@ says so (`unmeasurable` + reason) and the app offers manual entry. Nothing is gu
 | Level | What | Status | Code |
 |---|---|---|---|
 | 1 | Tyre code from text (`205/55 R16 91V`, DOT, XL/M+S…) | done, deterministic parser + full load/speed tables | `rodi/tyre/` |
-| 2 | Tyre code from a sidewall photo | done, vision LLM validated by the L1 parser; held-out photos: width 83 %, rim 92 %, load index 42 %, 0 % confident-wrong (see below) | `rodi/tyre/sidewall.py` |
+| 2 | Tyre code from a sidewall photo | done, vision LLM validated by the L1 parser; held-out photos (gpt-5.5): width 92 %, rim 92 %, load index 67 %, speed 67 %, DOT 2/2, 0 % confident-wrong (see below) | `rodi/tyre/sidewall.py` |
 | 3 | Tread depth, 3 zones per tyre | done; honest at the single-coin method floor (MAE 3.73 mm on our 2-tyre labelled set because every groove exceeds the €2 coin's 3 mm rim cap — see below) | `rodi/tread/` |
 | 4 | Customer report | done, one-page PDF/HTML/JSON in Spanish or Catalan, traffic light per tyre, axle recommendation, tyre age; shared from the phone (see below) | `rodi/report/`, `app/` |
 | 5 | 360° video → damage intake sheet | done, F1 0.61 on RODI's 5 sample cars (see below) | `rodi/damage/` |
@@ -30,6 +30,8 @@ Python ≥ 3.11. No GPU needed. Without API keys, L1 works fully; L2/L5 return `
 | `GEMINI_API_KEY`, `OPENAI_API_KEY` | provider keys (only the ones you use) |
 | `RODI_VLM_PROVIDER` | `openai` (use this, D-029; set `RODI_VLM_MODEL=gpt-5.4-mini`) or `gemini` (code default, not validated) |
 | `RODI_VLM_MODEL` | model id for that provider (never hardcoded; see "AI services used") |
+| `RODI_L2_MODEL` | model for L2 sidewall reading only; set `gpt-5.5` (D-038). Unset = `RODI_VLM_MODEL` |
+| `RODI_L5_DETECT_MODEL` | optional L5 detect model (D-036); unset = `RODI_VLM_MODEL` (recommended) |
 | `RODI_VLM_FALLBACK_PROVIDER`, `RODI_VLM_FALLBACK_MODEL` | optional second provider used automatically when the first is down (empty = none) |
 | `RODI_LLM_CACHE_DIR` | disk cache of model answers (default `data/cache/llm`, gitignored); a cache hit needs no network |
 | `RODI_L2_READ_STRATEGY` | L2 reads per photo: `overview_tiles_upright` (default: one call with an overview + full-resolution tiles, and a second call on the photo turned upright when its text is turned by ≥ 20°, D-028), `overview_tiles` (first call only, D-024), `baseline` (adds a CLAHE re-read and a tie-break call), `overview`, `no_tiebreak`, `verify_always`; compared by `eval/l1l2_eval.py --variant` |
@@ -150,12 +152,13 @@ if the list changes afterwards, the sheet goes back to "Pendiente de firma". A f
   tyre (app flow), the size is voted in two tiers (core size, then load/speed among the photos that agree on it), so
   one bad photo cannot veto the good ones (D-025, D-026). Unreadable → `unmeasurable` with the reason → manual entry.
   Accuracy on our own labelled set (17 tyres, 60 photos, taken by us with a phone, mostly in a car park at night; 12 tyres used for
-  tuning, 5 held out). **Held-out, per photo (17 photos, measured once): width 83 %, aspect ratio 83 %, rim 92 %,
-  speed symbol 58 %, load index 42 %** (DOT: 0 of 2, both rotated 90° in the photo; measured before the upright
-  re-read, which targets exactly that). Tuning set, per photo, with the upright re-read: width 81 %, rim 84 %, speed
-  symbol 59 %, load index 59 %, DOT week 60 % / year 56 %; per tyre with all its photos: width 83 %, rim 83 %, speed
-  symbol 64 %, DOT week 71 %. **0 % confident-wrong**: no
-  wrong value is ever given with confidence ≥ 0.85; when the model is unsure the field is left empty. A result is `ok` (no receptionist check needed for size and DOT) at confidence ≥ 0.55, a threshold calibrated on our photos (first wrong value at 0.40); on the tuning set 6 of 43 photos are `ok`, all right (D-030). Experiment
+  tuning, 5 held out). **Held-out, per photo (17 photos, gpt-5.5, D-038): width 92 %, aspect ratio 83 %, rim 92 %,
+  load index 67 %, speed symbol 67 %, DOT 2 of 2** (with gpt-5.4-mini and the older strategy: width 83 %, load 42 %,
+  speed 58 %, DOT 0 of 2). Tuning set, per photo, gpt-5.5: width 87 %, aspect 81 %, rim 84 %, load index 76 %, speed
+  symbol 66 %, DOT week 70 % / year 78 %; per tyre with all its photos: width 92 %, rim 100 %, load 82 %, speed 82 %.
+  The remaining load/speed errors are one-character misreads towards common values (94/96, V), never a guess filled in.
+  **0 % confident-wrong**: no
+  wrong value is ever given with confidence ≥ 0.85; when the model is unsure the field is left empty. A result is `ok` (no receptionist check needed for size and DOT) at confidence ≥ 0.55, a threshold calibrated on our photos (first wrong value at 0.40); on the tuning set with gpt-5.5, 10 of 43 photos are `ok`: no wrong size, load or DOT among them, one wrong speed symbol (D-030, D-038). Experiment
   history: `docs/experiments/l2.md`; labels format and capture protocol: `docs/sidewall-capture.md`.
 - **L3** (tread depth, the tie-breaker): three zones per tyre (`inner`, `centre`, `outer`), mm + uncertainty + status.
   Capture: 1–3 phone photos per tyre, **€1 or €2 coin edge-down in the groove** as reference, phone tilted ~30° from
@@ -182,19 +185,25 @@ if the list changes afterwards, the sheet goes back to "Pendiente de firma". A f
   the app before the PDF is produced.
   Current accuracy on RODI's 5 sample videos (zone + time matching against their intake lists): **F1 0.61**
   (precision 0.63, recall 0.59), **recall 0.73 on high-confidence damages**, 0.67 on the car held out from tuning.
+  A zone next to a detected damage is never declared clean (wrong "Sin daños" claims 6 → 3, D-036). Reading the
+  frames with `gpt-5.5` (opt-in `RODI_L5_DETECT_MODEL`) gives the same F1 (0.61) with higher precision (0.75) but
+  lower recall on high-confidence damages (0.64), so the default stays `gpt-5.4-mini`.
   Experiment history: `docs/experiments/l5.md`.
   **Extra: check-in vs check-out.** `python -m rodi.cli diff checkin.json checkout.json` (two L5 result JSONs)
   prints a `WalkaroundDiff`: matched damages, new ones, ones no longer seen. Matching is by zone (same or
   adjacent panel, compatible side) and damage kind, choosing the assignment with the most matches, since a wrong
   "new damage" claim is the costly error. A new damage in a zone that check-in did not see clean is listed but
   marked as not verifiable, and so is an item the receptionist had rejected at check-in that is detected again.
-  If either walk-around failed, no comparison is claimed (D-021).
+  If either walk-around failed, no comparison is claimed (D-021). Calibrated on semi-synthetic pairs (each RODI
+  video re-analysed played backwards as a second walk-around, `eval/l5_diff_calib.py`, D-037): a planted new damage
+  is found 24 of 25 times, but 30–52 % of "new" items in a re-shoot are damages the first pass missed, so every new
+  item stays "pending verification" unless the check-in listed that zone clean.
 
 ## AI services used (mandatory declaration)
 | Service | Used for | Model / version | Notes |
 |---|---|---|---|
 | Google Gemini API (`google-genai` 3.6.1) | supported for L2/L5, **not used** in our results or demo | `gemini-3.6-flash` via `RODI_VLM_PROVIDER=gemini` (reachable 2026-11-28, D-020) | not validated on our evals (quota/503 on the measuring days); D-029 keeps it off until it is |
-| OpenAI API (`openai` 3.60.0, Responses API) | L2 sidewall reading, L5 damage survey/detect/verify | `gpt-5.4-mini` via `RODI_VLM_PROVIDER=openai` + `RODI_VLM_MODEL` (D-029) | **primary**: every L2/L5 number in this README was measured with it; strict JSON-schema output, temperature 0 |
+| OpenAI API (`openai` 3.60.0, Responses API) | L2 sidewall reading, L5 damage survey/detect/verify | L5: `gpt-5.4-mini` via `RODI_VLM_PROVIDER=openai` + `RODI_VLM_MODEL` (D-029); L2: `gpt-5.5` via `RODI_L2_MODEL` (D-038) | **primary**: every L2/L5 number in this README was measured with these; strict JSON-schema output, temperature 0 |
 | — (none for L3) | tread depth is 100 % local | OpenCV HoughCircles + HSV coin detector, luminance shoulder-row ROI, visible-rim-band depth | no external API; see the L3 bullet above |
 
 Classical (local, no external service): OpenCV (`opencv-python-headless` 5.1) for video decoding, frame sampling and
