@@ -292,3 +292,11 @@ Template:
 - **Alternatives:** majority by photo count (a far blurry photo counts as much as a sharp close-up); field-level voting across photos (width agrees even when the load index differs: better, more work, next).
 - **Impact:** **C:** a tyre with several photos now more often returns a size, flagged `reads_disagree`; keep showing it as "por verificar".
 
+## D-026 · L2: size voted in two tiers across photos of one tyre (core size, then load/speed)
+- **When / who:** Sun 2026-11-29 · A
+- **Status:** active (refines D-025 for the size; DOT keeps the whole-value vote)
+- **Decision:** `rodi.tyre.validate._vote_size`: across the photos of one tyre, first vote the core size (class, width, aspect ratio, construction, rim) with the D-025 dominance rule (2× summed confidence); then only the photos that agree on the core vote on load index + speed symbol, and a photo that shows no load/speed does not vote against one. A load/speed conflict without a dominant value drops only those fields (size kept, `reads_disagree`). Any disagreement scales the confidence by the winning share and keeps `reads_disagree`; "205/55 R16" + "205/55 R16 91V" is agreement, not a conflict.
+- **Why:** whole-key voting threw away sizes that every photo agreed on (one photo missed the load index, or read 87T vs 87V). Per tyre on our 12 dev tyres: width 33 → 83 %, aspect 42 → 92 %, rim 33 → 83 %, load index 36 → 64 %, 11/12 tyres with a size, 0 % confident-wrong (`docs/experiments/l2.md`). Per-photo results (graded set) unchanged.
+- **Alternatives:** independent vote per field (could mix width from one photo and rim from another into a size nobody read); D-025 whole-key vote.
+- **Impact:** **C:** multi-photo tyres return a size far more often; still `low_confidence`/"por verificar" when photos disagreed.
+
