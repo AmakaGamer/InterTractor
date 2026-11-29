@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import argparse
 import csv
+import enum
 import json
 import logging
 import sys
@@ -37,6 +38,49 @@ logger = logging.getLogger(__name__)
 FULL_POINTS_MAE_MM = 0.5
 PARTIAL_POINTS_MAE_MM = 1.0
 WORST_CASES_SHOWN = 5
+
+
+class DepthBucket(enum.Enum):
+    """Traffic-light bands from the L3 spec (slide 8 of `data/Presentacio_Repte_RODI.pdf`).
+
+    A ±0.5 mm error near 1.6 mm (legal boundary) changes the workshop verdict
+    and can affect driver safety; the same error at 6 mm is cosmetic. Splitting
+    MAE by bucket tells us where we are actually accurate -- and, since our
+    current labelled set only covers ``CORRECT`` (4.4-5.5 mm), where our
+    numbers are silent.
+    """
+
+    ILLEGAL = "illegal"  # < 1.6 mm (red)
+    CHANGE = "change"  # 1.6-3 mm (orange)
+    PLAN = "plan"  # 3-4 mm (yellow)
+    CORRECT = "correct"  # >= 4 mm (green)
+
+
+# Ordered top-of-range cut-points; the bucket is "the first band whose upper
+# bound is above the depth". Matches the colour table in CLAUDE.md L3 section.
+_BUCKET_UPPER_BOUNDS_MM: tuple[tuple[DepthBucket, float], ...] = (
+    (DepthBucket.ILLEGAL, 1.6),
+    (DepthBucket.CHANGE, 3.0),
+    (DepthBucket.PLAN, 4.0),
+)
+_BUCKET_ORDER: tuple[DepthBucket, ...] = (
+    DepthBucket.ILLEGAL,
+    DepthBucket.CHANGE,
+    DepthBucket.PLAN,
+    DepthBucket.CORRECT,
+)
+
+
+def bucket_for(depth_mm: float) -> DepthBucket:
+    """Classify a depth (mm) into one of the four traffic-light bands.
+
+    Upper edges are exclusive; ``1.6`` lands in ``CHANGE`` (safe side on the
+    legal boundary -- a tyre right at 1.6 mm is "change", not "illegal").
+    """
+    for bucket, upper in _BUCKET_UPPER_BOUNDS_MM:
+        if depth_mm < upper:
+            return bucket
+    return DepthBucket.CORRECT
 
 
 @dataclass(frozen=True)
@@ -74,6 +118,13 @@ class EvalReport:
     pct_within_full: float | None  # % zones with abs error <= FULL_POINTS_MAE_MM
     pct_within_partial: float | None
     worst_cases: tuple[ZoneError, ...]
+    # Traffic-light split: per-bucket count + MAE (grouped by GROUND-TRUTH depth),
+    # plus the share of zones whose predicted bucket matches the gt bucket.
+    # Mapping is always populated for every bucket; empty buckets have
+    # ``n=0`` and ``mae=None``. See :class:`DepthBucket` for the thresholds.
+    n_by_bucket: dict[DepthBucket, int]
+    mae_by_bucket_mm: dict[DepthBucket, float | None]
+    pct_correct_bucket: float | None
 
 
 def load_labels(path: Path) -> list[LabelRow]:
@@ -168,15 +219,21 @@ def evaluate(
     errors: list[ZoneError] = []
     by_tyre = _group_by_tyre(rows)
     for tyre_id, tyre_rows in by_tyre.items():
-        photos = _tyre_photo_paths(tyre_rows, photos_root, tyre_id)
         position = next((r.position for r in tyre_rows if r.position is not None), None)
-        if measurer is None:
-            coin_spec = _coin_spec_for_tyre(tyre_rows)
-            result = _measure_tread(photos, element_id=tyre_id, position=position, coin_spec=coin_spec)
-        else:
-            result = measurer(photos, element_id=tyre_id, position=position)  # type: ignore[operator]
-        predicted = {z.zone: (z.depth_mm, z.status) for z in result.zones}
+        coin_spec = _coin_spec_for_tyre(tyre_rows)
         for r in tyre_rows:
+            photos = [photos_root / name for name in r.photo_files]
+            if measurer is None:
+                result = _measure_tread(
+                    photos,
+                    element_id=tyre_id,
+                    position=position,
+                    coin_spec=coin_spec,
+                    zone_hint=r.zone,
+                )
+            else:
+                result = measurer(photos, element_id=tyre_id, position=position)  # type: ignore[operator]
+            predicted = {z.zone: (z.depth_mm, z.status) for z in result.zones}
             pred_mm, status = predicted.get(r.zone, (None, result.status))
             abs_err = None if pred_mm is None else abs(pred_mm - r.depth_mm)
             errors.append(
@@ -201,6 +258,8 @@ def evaluate(
     pct_full = _share_within(measured, FULL_POINTS_MAE_MM)
     pct_partial = _share_within(measured, PARTIAL_POINTS_MAE_MM)
     worst = tuple(sorted(measured, key=lambda e: -(e.abs_error_mm or 0.0))[:WORST_CASES_SHOWN])
+    n_by_bucket, mae_by_bucket = _bucket_breakdown(measured)
+    pct_correct_bucket = _share_matching_bucket(measured)
     return EvalReport(
         method=method,
         n_tyres=len(by_tyre),
@@ -212,7 +271,54 @@ def evaluate(
         pct_within_full=pct_full,
         pct_within_partial=pct_partial,
         worst_cases=worst,
+        n_by_bucket=n_by_bucket,
+        mae_by_bucket_mm=mae_by_bucket,
+        pct_correct_bucket=pct_correct_bucket,
     )
+
+
+def _bucket_breakdown(
+    measured: Sequence[ZoneError],
+) -> tuple[dict[DepthBucket, int], dict[DepthBucket, float | None]]:
+    """Group measured errors by ground-truth bucket; return per-bucket count and MAE.
+
+    The split surfaces a blind spot the aggregate MAE hides: if every labelled
+    zone is deep (CORRECT band, >= 4 mm), the overall MAE says nothing about
+    the critical ILLEGAL/CHANGE region near the 1.6 mm legal threshold. The
+    per-bucket breakdown reports ``n`` so a reader can tell "no data" apart
+    from "measured and accurate".
+    """
+    n: dict[DepthBucket, int] = dict.fromkeys(_BUCKET_ORDER, 0)
+    errs: dict[DepthBucket, list[float]] = {b: [] for b in _BUCKET_ORDER}
+    for e in measured:
+        if e.abs_error_mm is None:
+            continue
+        bucket = bucket_for(e.ground_truth_mm)
+        n[bucket] += 1
+        errs[bucket].append(e.abs_error_mm)
+    mae: dict[DepthBucket, float | None] = {b: _mean(errs[b]) for b in _BUCKET_ORDER}
+    return n, mae
+
+
+def _share_matching_bucket(measured: Sequence[ZoneError]) -> float | None:
+    """Return the share of zones whose predicted bucket matches the gt bucket, in %.
+
+    This is closer to the jury's actual question ("does the workshop get the
+    right traffic-light verdict?") than millimetre MAE.
+    """
+    if not measured:
+        return None
+    hits = 0
+    total = 0
+    for e in measured:
+        if e.predicted_mm is None:
+            continue
+        total += 1
+        if bucket_for(e.predicted_mm) is bucket_for(e.ground_truth_mm):
+            hits += 1
+    if total == 0:
+        return None
+    return 100.0 * hits / total
 
 
 def _share_within(measured: Sequence[ZoneError], threshold_mm: float) -> float | None:
@@ -224,6 +330,18 @@ def _share_within(measured: Sequence[ZoneError], threshold_mm: float) -> float |
 
 def _fmt(value: float | None, unit: str, digits: int = 2) -> str:
     return f"{value:.{digits}f} {unit}" if value is not None else "—"
+
+
+_BUCKET_RANGE_LABELS: dict[DepthBucket, str] = {
+    DepthBucket.ILLEGAL: "< 1.6 mm",
+    DepthBucket.CHANGE: "1.6-3 mm",
+    DepthBucket.PLAN: "3-4 mm",
+    DepthBucket.CORRECT: ">= 4 mm",
+}
+
+
+def _bucket_range_label(bucket: DepthBucket) -> str:
+    return _BUCKET_RANGE_LABELS[bucket]
 
 
 def format_report_md(report: EvalReport) -> str:
@@ -238,6 +356,7 @@ def format_report_md(report: EvalReport) -> str:
         f"- Bias (signed mean): {_fmt(report.bias_mm, 'mm')}",
         f"- % zones within {FULL_POINTS_MAE_MM} mm: {_fmt(report.pct_within_full, '%', 1)}",
         f"- % zones within {PARTIAL_POINTS_MAE_MM} mm: {_fmt(report.pct_within_partial, '%', 1)}",
+        f"- % zones in correct traffic-light bucket: {_fmt(report.pct_correct_bucket, '%', 1)}",
         "",
         "### MAE by zone",
         "| zone | MAE |",
@@ -245,6 +364,18 @@ def format_report_md(report: EvalReport) -> str:
     ]
     for zone, mae in report.mae_by_zone_mm.items():
         lines.append(f"| {zone.value} | {_fmt(mae, 'mm')} |")
+    lines += [
+        "",
+        "### MAE by traffic-light bucket (grouped by ground-truth depth)",
+        "| bucket | depth range | n | MAE |",
+        "|--------|-------------|---|-----|",
+    ]
+    for bucket in _BUCKET_ORDER:
+        lines.append(
+            f"| {bucket.value} | {_bucket_range_label(bucket)} |"
+            f" {report.n_by_bucket.get(bucket, 0)} |"
+            f" {_fmt(report.mae_by_bucket_mm.get(bucket), 'mm')} |"
+        )
     if report.worst_cases:
         lines += [
             "",
@@ -272,6 +403,9 @@ def report_as_json(report: EvalReport) -> dict[str, object]:
         "bias_mm": report.bias_mm,
         "pct_within_full": report.pct_within_full,
         "pct_within_partial": report.pct_within_partial,
+        "pct_correct_bucket": report.pct_correct_bucket,
+        "n_by_bucket": {b.value: report.n_by_bucket.get(b, 0) for b in _BUCKET_ORDER},
+        "mae_by_bucket_mm": {b.value: report.mae_by_bucket_mm.get(b) for b in _BUCKET_ORDER},
         "full_threshold_mm": FULL_POINTS_MAE_MM,
         "partial_threshold_mm": PARTIAL_POINTS_MAE_MM,
     }

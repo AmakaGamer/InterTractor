@@ -9,8 +9,10 @@ import pytest
 
 from eval.l3_eval import (
     FULL_POINTS_MAE_MM,
+    DepthBucket,
     EvalReport,
     LabelRow,
+    bucket_for,
     evaluate,
     format_report_md,
     load_labels,
@@ -162,10 +164,14 @@ def test_format_report_md_renders_without_measured_rows() -> None:
         pct_within_full=None,
         pct_within_partial=None,
         worst_cases=(),
+        n_by_bucket=dict.fromkeys(DepthBucket, 0),
+        mae_by_bucket_mm=dict.fromkeys(DepthBucket),
+        pct_correct_bucket=None,
     )
     md = format_report_md(report)
     assert "method `stub`" in md
     assert "Unmeasurable: 3" in md
+    assert "traffic-light bucket" in md
 
 
 def test_report_as_json_is_serialisable() -> None:
@@ -175,3 +181,100 @@ def test_report_as_json_is_serialisable() -> None:
     assert payload["method"] == "fake"
     assert payload["full_threshold_mm"] == FULL_POINTS_MAE_MM
     assert payload["mae_by_zone_mm"]["inner"] == pytest.approx(0.0)
+    assert payload["pct_correct_bucket"] == pytest.approx(100.0)
+    assert payload["n_by_bucket"]["correct"] == 1
+
+
+@pytest.mark.parametrize(
+    ("depth_mm", "expected"),
+    [
+        (0.0, DepthBucket.ILLEGAL),
+        (1.5, DepthBucket.ILLEGAL),
+        (1.6, DepthBucket.CHANGE),  # boundary: 1.6 lands in CHANGE (safe side)
+        (2.9, DepthBucket.CHANGE),
+        (3.0, DepthBucket.PLAN),
+        (3.9, DepthBucket.PLAN),
+        (4.0, DepthBucket.CORRECT),
+        (8.0, DepthBucket.CORRECT),
+    ],
+)
+def test_bucket_for_classifies_traffic_light_bands(depth_mm: float, expected: DepthBucket) -> None:
+    assert bucket_for(depth_mm) is expected
+
+
+def test_evaluate_splits_mae_by_ground_truth_bucket() -> None:
+    # Four labelled zones — one per bucket — with a biased measurer so the
+    # per-bucket MAE is visible (and not identical to the overall).
+    rows = [
+        _label("t1", TreadZone.INNER, 1.0),  # ILLEGAL
+        _label("t1", TreadZone.CENTRE, 2.0),  # CHANGE
+        _label("t1", TreadZone.OUTER, 3.5),  # PLAN
+        _label("t2", TreadZone.CENTRE, 5.0),  # CORRECT
+    ]
+
+    def _measurer(
+        images: Sequence[Path],
+        *,
+        element_id: str,
+        position: TyrePosition | None = None,
+    ) -> TreadResult:
+        del images, position
+        # Each tyre gets its three zones at gt + 0.2 mm (same bucket as gt).
+        gts = {
+            "t1": {TreadZone.INNER: 1.0, TreadZone.CENTRE: 2.0, TreadZone.OUTER: 3.5},
+            "t2": {TreadZone.INNER: 5.0, TreadZone.CENTRE: 5.0, TreadZone.OUTER: 5.0},
+        }[element_id]
+        return _perfect_result(element_id, {z: d + 0.2 for z, d in gts.items()})
+
+    report = evaluate(rows, Path(), _measurer, method="fake")
+    assert report.n_by_bucket[DepthBucket.ILLEGAL] == 1
+    assert report.n_by_bucket[DepthBucket.CHANGE] == 1
+    assert report.n_by_bucket[DepthBucket.PLAN] == 1
+    assert report.n_by_bucket[DepthBucket.CORRECT] == 1
+    assert report.mae_by_bucket_mm[DepthBucket.ILLEGAL] == pytest.approx(0.2)
+    assert report.mae_by_bucket_mm[DepthBucket.CORRECT] == pytest.approx(0.2)
+    # Predicted stays in same bucket as gt for every row.
+    assert report.pct_correct_bucket == pytest.approx(100.0)
+
+
+def test_evaluate_flags_cross_bucket_prediction() -> None:
+    # Ground truth sits in ILLEGAL; predicted lands in CHANGE — abs error is
+    # tiny (0.3 mm) but the traffic-light verdict flips, so the bucket match
+    # rate must drop even though per-bucket MAE stays small.
+    rows = [_label("t1", TreadZone.INNER, 1.5)]  # ILLEGAL (<1.6)
+
+    def _just_over(
+        images: Sequence[Path],
+        *,
+        element_id: str,
+        position: TyrePosition | None = None,
+    ) -> TreadResult:
+        del images, position
+        # Inner is the row under test; centre/outer are required by the
+        # TreadResult invariant but unused by this eval row.
+        return _perfect_result(
+            element_id,
+            {TreadZone.INNER: 1.8, TreadZone.CENTRE: 5.0, TreadZone.OUTER: 5.0},
+        )
+
+    report = evaluate(rows, Path(), _just_over, method="fake")
+    assert report.mae_overall_mm == pytest.approx(0.3)
+    assert report.n_by_bucket[DepthBucket.ILLEGAL] == 1
+    assert report.pct_correct_bucket == pytest.approx(0.0)
+
+
+def test_evaluate_bucket_mae_none_when_no_zones_in_bucket() -> None:
+    # Every labelled zone is in CORRECT; the other buckets must have n=0 and
+    # MAE=None (distinct from "measured and accurate").
+    rows = [
+        _label("t1", TreadZone.INNER, 5.5),
+        _label("t1", TreadZone.CENTRE, 6.0),
+        _label("t1", TreadZone.OUTER, 5.7),
+    ]
+    report = evaluate(rows, Path(), _biased_measurer(0.0), method="fake")
+    assert report.n_by_bucket[DepthBucket.ILLEGAL] == 0
+    assert report.n_by_bucket[DepthBucket.CHANGE] == 0
+    assert report.n_by_bucket[DepthBucket.PLAN] == 0
+    assert report.n_by_bucket[DepthBucket.CORRECT] == 3
+    assert report.mae_by_bucket_mm[DepthBucket.ILLEGAL] is None
+    assert report.mae_by_bucket_mm[DepthBucket.CORRECT] == pytest.approx(0.0)
