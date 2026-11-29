@@ -354,3 +354,32 @@ Template:
 - **Alternatives:** keep 0.85 (nothing is ever ok); 0.45 (closer to the first error at 0.40, on 43 photos); counting markings in `ok` (they are the least reliable field and our markings labels are the weakest).
 - **Impact:** **C:** an `ok` L2 result can be shown as "Leído" without the confirm tap for size/DOT; still show markings as "por verificar" when `field_confidence["markings"] < 0.55`, and the DOT as "no visible en la foto" when `spec.dot` is null. **All:** expect some `ok` L2 results now.
 
+
+## D-031 · App design system (RODI palette, Archivo) + guided capture: car map navigation, framing guides, advisory on-phone quality check
+- **When / who:** Sun 2026-11-29 · C
+- **Status:** active (quality thresholds are guesses until measured on our sidewall/tread photos)
+- **Decision:** (1) **Design system** in `app/lib/src/theme/rodi_theme.dart`, spec in `.claude/rules/ui-design-system.md`:
+  RODI colours taken from the challenge slides (yellow `#F6D000` as the only accent, ink `#1F1F22`, graphite
+  `#36373A`, steel `#8E8E93`, mist `#F3F3F4`), traffic-light colours identical to the PDF (`STATE_RGB`), Archivo font
+  (SIL OFL, bundled in `app/assets/fonts/`, no network), spacing/radius/motion tokens, light theme for data screens and
+  dark theme over the camera, an explicit 300 ms fade-and-rise page transition (the SDK default changes between Flutter
+  versions and broke two tests on 3.50). New agent `flutter-ui-engineer` applies it. (2) **Guided capture**: a
+  top-down car (`CarTyreMap`) is the navigation: tap any wheel to shoot it (any order), each wheel shows its two photos
+  (top half flanco, bottom half banda: empty/uploading/done/failed) and pulses twice when it becomes the target; a
+  Flanco/Banda switch; the plan order is still the default and `ShotPlan` is unchanged. A framing guide per shot kind
+  (sidewall arcs / tread frame with INT·CENTRO·EXT) with one instruction line; shutter flash + haptics; torch button
+  (`TorchCapable`, camera LED); full-bleed preview (cover, no letterbox). The video screen shows a ring around the car
+  that fills at 60 s as a pace guide. (3) **Quality check** `LumaQualityGate` (`app/lib/src/capture/luma_quality.dart`):
+  the downscaled JPEG is decoded at 384 px wide; dark = mean < 28 and p95 < 70; glare = > 22 % pixels ≥ 250;
+  blurry = Laplacian variance < 12 in the central 60 %. It **warns, never blocks**: a sheet shows the photo, the cause
+  and the fix, with "Repetir foto" (primary) and "Usar igualmente" (`InspectionController.keepAnyway` queues the same
+  photo, no second shot). An undecodable photo passes (the server measures it again).
+- **Why:** the UI is what the jury touches (20 % usefulness + demo); a car diagram is how a workshop thinks about tyres
+  and lets the receptionist follow their own walking route; black rubber is naturally dark and low-contrast, so a hard
+  gate with guessed thresholds would reject good photos and cost time, while a warning costs one tap.
+- **Alternatives:** keep the linear 8-step list (forces a route around the car); hard reject on blur (false rejects on
+  dark tyres); live blur on the preview stream (needs image streaming, CPU on the phone, more risk before the demo);
+  `google_fonts` package (downloads at run time, fails offline).
+- **Impact:** **B:** the tread guide shows three zones INT/CENTRO/EXT across the frame; tell C if your capture protocol
+  needs another framing (it is one painter in `framing_guide.dart`). **A:** none (same uploads, same slots). Tests:
+  `app/test/luma_quality_test.dart`, `guided_capture_test.dart`. Not yet seen on the real phone.
