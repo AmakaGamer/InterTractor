@@ -421,3 +421,46 @@ Template:
   phone (logic duplicated).
 - **Impact:** **A:** none (route only calls `rodi.damage.diff`). Demo: finish a check-in, then start a new inspection
   of the same car and record again.
+
+## D-036 · L5 E5: per-stage model settings, gpt-5.5 detect stays opt-in, no clean claim next to a candidate
+- **When / who:** Sun 2026-11-29 · A
+- **Status:** active (5 cars, 29 GT items; one TP ≈ 0.035 F1)
+- **Decision:** (1) New settings `RODI_L5_DETECT_MODEL`, `RODI_L5_CONDITION_MODEL` (blank = the default `vlm_model`,
+  D-029) and `RODI_L5_CONDITION_IMAGES`; defaults unchanged, so the default run and its cache are the same as before.
+  (2) The default detect model stays `gpt-5.4-mini`. `gpt-5.5` for detect is opt-in: tune F1 0.579 → 0.650, but the
+  held-out car 0.667 → 0.444 and all-cars high-severity recall 0.727 → 0.636 (more precise, fewer finds). (3) The
+  condition check stays off (adds nothing on top of gpt-5.5 detect). (4) E5-C: a zone bordering any damage candidate
+  (zone adjacency table, compatible side, adjacent bumper third) is listed "not seen", never "Sin daños apreciables".
+- **Why:** on a check-in sheet a missed pre-existing damage costs more than a false item the receptionist rejects
+  (D-006). E5-C only withdraws claims: wrong clean claims 6 → 3 on all cars, F1 unchanged (`docs/experiments/l5.md`).
+- **Alternatives:** gpt-5.5 detect by default (higher precision, lower recall, ~+1 call/video and a pricier model);
+  `DROP_BELOW` 0.25 with gpt-5.5 (F1 0.681 on tune but precision 0.667 < 0.70 floor).
+- **Impact:** **C:** the intake sheet lists fewer zones as clean (more "no revisado"); no contract or API change.
+  **All:** `RODI_L5_DETECT_MODEL=gpt-5.5` is available if precision matters more in a demo; cold runs then cost more.
+
+## D-037 · L5 diff: match threshold 0.45 after a semi-synthetic calibration; "new" items stay hedged
+- **When / who:** Sun 2026-11-29 · A
+- **Status:** active (refines D-021; semi-synthetic pairs from RODI's videos, no real check-in/check-out pairs)
+- **Decision:** `rodi.damage.diff.MIN_MATCH_SIMILARITY` 0.40 → 0.45, so a damage on a neighbouring panel with only a
+  related type (0.70 × 0.60 = 0.42) is reported as new instead of being absorbed by an old one. Other weights unchanged.
+  `eval/l5_diff_calib.py` (score / halves / make-reversed / reshoot) is the calibration tool.
+- **Why:** on time-reversed re-analyses of the 4 tune cars, transplanted new damage is found 64 → 71 of 90, false "new"
+  claims (15/29) and planted-damage recall (24/25) unchanged; held-out car identical (`docs/experiments/l5.md`).
+- **Alternatives:** keep 0.40 (knife edge right at a common pair); 0.50+ (same numbers, less margin for real matches).
+- **Impact:** **C:** in a re-shoot 30–52 % of "new" items are damages the check-in missed, not new damage: keep showing
+  every new item as "posible daño nuevo — verificar" with the check-in photo of that zone; only a zone the check-in
+  listed clean supports "nuevo". No contract or API change.
+
+## D-038 · L2 sidewall reading uses `gpt-5.5` via `RODI_L2_MODEL`; L5 and the rest keep `gpt-5.4-mini`
+- **When / who:** Sun 2026-11-29 · A
+- **Status:** active (supersedes D-029 for L2 only; 12 dev tyres / 43 photos, held-out 5 tyres / 17 photos)
+- **Decision:** new setting `RODI_L2_MODEL` (blank = `RODI_VLM_MODEL`); `.env.example` sets it to `gpt-5.5`. Same
+  strategy (`overview_tiles_upright`, D-028), prompt and `ok` threshold 0.55 (D-030). No field-level vote across photos.
+- **Why:** the misses were one-character misreads towards common values, identical across photos of a tyre (a vote
+  cannot fix them). gpt-5.5, per photo: dev load 58.6 → 75.9 %, speed 58.6 → 65.5 %, DOT year 55.6 → 77.8 %; held-out
+  load 42 → 67 %, speed 58 → 67 %, DOT 0/2 → 2/2; confident-wrong 0 % (`docs/experiments/l2.md`).
+- **Alternatives:** keep mini (cheaper, faster, worse on every field); field-level vote (helps only multi-photo tyres:
+  the graded set has one photo per tyre); targeted re-read tiles (not needed after the model change).
+- **Impact:** **All:** set `RODI_L2_MODEL=gpt-5.5` in your `.env`, otherwise L2 stays on mini. L2 caches are per model,
+  so the first run re-pays the calls; a photo takes ~40 s (processing time is not graded). **C:** `ok` now happens on
+  ~1 in 4 photos; 1 of 10 dev `ok` photos had a wrong speed symbol, so keep the speed visible on the confirm screen.

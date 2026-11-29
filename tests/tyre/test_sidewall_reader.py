@@ -414,3 +414,23 @@ def test_meta_model_is_none_when_no_model_answered(tmp_path: Path) -> None:
     client = FakeLLMClient(responses=[ExternalServiceError("down")])
     result = read_sidewall([img(tmp_path)], element_id="t1", client=client, reference_date=REF)
     assert result.meta.model is None
+
+
+def test_default_client_uses_the_l2_model_override_only_when_set(monkeypatch: pytest.MonkeyPatch) -> None:
+    from rodi.config import Settings
+    from rodi.tyre import sidewall as sw
+
+    seen: list[str | None] = []
+
+    def fake_get_llm_client(settings: Settings | None = None) -> object:
+        seen.append(None if settings is None else settings.vlm_model)
+        return object()
+
+    monkeypatch.setattr(sw, "get_llm_client", fake_get_llm_client)
+    for l2_model, expected in ((None, None), ("m-l2", "m-l2")):
+        cfg = Settings(_env_file=None, vlm_provider="fake", vlm_model="m-default", l2_model=l2_model)  # type: ignore[call-arg]
+        monkeypatch.setattr(sw, "get_settings", lambda cfg=cfg: cfg)
+        sw.default_client.cache_clear()
+        sw.default_client()
+        assert seen[-1] == expected  # None = the default client, built from the global settings
+    sw.default_client.cache_clear()

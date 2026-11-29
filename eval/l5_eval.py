@@ -369,13 +369,17 @@ def summarize(scores: Sequence[CarScore]) -> dict[str, Any]:
 # ------------------------------------------------------------------------------------------ loading
 
 
-def select_cars(gt: Mapping[str, Any], split: str) -> list[str]:
+def select_cars(gt: Mapping[str, Any], split: str, only: Collection[str] = ()) -> list[str]:
+    """Cars of a split, optionally restricted to ``only``; an unknown or out-of-split name is an error."""
     cars = sorted(gt["cars"])
     if split == "tune":
-        return [c for c in cars if c not in HELDOUT_CARS]
-    if split == "heldout":
-        return [c for c in cars if c in HELDOUT_CARS]
-    return cars
+        cars = [c for c in cars if c not in HELDOUT_CARS]
+    elif split == "heldout":
+        cars = [c for c in cars if c in HELDOUT_CARS]
+    unknown = sorted(set(only) - set(cars))
+    if unknown:
+        raise EvalInputError(f"car(s) not in split {split!r}: {', '.join(unknown)}")
+    return [c for c in cars if not only or c in only]
 
 
 def load_result(path: Path) -> WalkaroundResult:
@@ -403,7 +407,7 @@ def score_pred_dir(
 
 
 @contextlib.contextmanager
-def cache_only_mode(allow_miss: Collection[str] = ()) -> Iterator[Counter[str]]:
+def cache_only_mode(allow_miss: Collection[str] = (), max_live: int | None = None) -> Iterator[Counter[str]]:
     """Make every real-provider cache miss raise ``CacheMissError`` instead of calling the network.
 
     Patches, for the duration of the block (``rodi/llm.py`` is untouched, everything restored in ``finally``):
@@ -415,6 +419,8 @@ def cache_only_mode(allow_miss: Collection[str] = ()) -> Iterator[Counter[str]]:
 
     ``allow_miss``: schema class names (e.g. ``ConditionRead``) whose cache misses ARE sent live (the spend guard of
     plan E3b: at most one live call per video, every other schema must hit the cache). ``stats["live"]`` counts them.
+    ``max_live``: spend cap; the call after the ``max_live``-th live one raises ``CacheMissError`` (counted in
+    ``misses``), so a run can never bill more than N calls (plan E5).
     """
     from rodi.llm import CachedVisionClient, FallbackVisionClient
 
@@ -426,7 +432,7 @@ def cache_only_mode(allow_miss: Collection[str] = ()) -> Iterator[Counter[str]]:
     allowed = frozenset(allow_miss)
 
     def refuse(self: Any, prompt: str, images: Any, schema: Any, *args: Any, **kwargs: Any) -> Any:
-        if getattr(schema, "__name__", None) in allowed:
+        if getattr(schema, "__name__", None) in allowed and (max_live is None or stats["live"] < max_live):
             stats["live"] += 1
             return original_call(self, prompt, images, schema, *args, **kwargs)
         stats["misses"] += 1
@@ -572,6 +578,16 @@ def append_markdown_row(out: Path, row: str) -> None:
 # ------------------------------------------------------------------------------------------ CLI
 
 
+def _non_negative_int(raw: str) -> int:
+    try:
+        value = int(raw)
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"not an integer: {raw!r}") from None
+    if value < 0:
+        raise argparse.ArgumentTypeError("must be >= 0")
+    return value
+
+
 def _build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(description="L5 walk-around eval against the RODI ground truth.")
     p.add_argument(
@@ -585,9 +601,15 @@ def _build_parser() -> argparse.ArgumentParser:
         "--allow-miss",
         action="append",
         default=[],
-        choices=("ConditionRead",),  # spend guard: only the optional condition call may go live
+        choices=("ConditionRead", "DetectBatchRead"),  # spend guard: only these calls may go live
         metavar="SCHEMA",
         help="with --cache-only: cache misses of this schema (e.g. ConditionRead) are sent live; repeatable",
+    )
+    p.add_argument(
+        "--max-live", type=_non_negative_int, default=None, help="with --allow-miss: cap on live calls"
+    )
+    p.add_argument(
+        "--cars", default="", metavar="A,B", help="only these cars (must belong to --split; heldout needs it)"
     )
     p.add_argument("--provider", choices=("fake",), default=None, help="with --run: use the fake VLM client")
     p.add_argument("--split", choices=SPLITS, default="all")
@@ -619,18 +641,21 @@ def main(argv: Sequence[str] | None = None, *, analyse: Callable[..., Walkaround
         if not gt_path.is_file():
             raise EvalInputError(f"ground truth not found: {gt_path.name} (run python eval/l5_gt.py first)")
         gt = l5_gt.load_ground_truth(gt_path)
-        cars = select_cars(gt, args.split)
+        only = [c.strip() for c in args.cars.split(",") if c.strip()]
+        cars = select_cars(gt, args.split, only)
         if not cars:
             raise EvalInputError("no cars in this split")
         pred_dir: Path | None = args.pred_dir
         if args.allow_miss and not (args.run and args.cache_only):
             raise EvalInputError("--allow-miss needs --run --cache-only")
+        if args.max_live is not None and not args.allow_miss:
+            raise EvalInputError("--max-live needs --allow-miss")
         if args.run:
             pred_dir = pred_dir or DEFAULT_RUN_DIR
             if args.provider == "fake":
                 use_fake_provider()
             with (
-                cache_only_mode(args.allow_miss)
+                cache_only_mode(args.allow_miss, args.max_live)
                 if args.cache_only
                 else contextlib.nullcontext(Counter[str]()) as cache_stats
             ):
@@ -645,7 +670,7 @@ def main(argv: Sequence[str] | None = None, *, analyse: Callable[..., Walkaround
                 )
                 print(f"cache misses: {cache_stats['misses']} (unanswered by any provider: {unanswered})")
                 if args.allow_miss:
-                    print(f"live calls allowed for {', '.join(args.allow_miss)}: {cache_stats['live']}")
+                    print(f"live {cache_stats['live']} (calls allowed for {', '.join(args.allow_miss)})")
         if pred_dir is None:
             raise EvalInputError("give --pred-dir DIR (saved results) or --run")
         scores, missing = score_pred_dir(gt, cars, pred_dir)

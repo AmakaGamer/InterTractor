@@ -649,3 +649,103 @@ def test_picking_uses_glare_frames_only_as_a_last_resort() -> None:
 def test_picking_with_no_relevant_parts_returns_nothing() -> None:
     reads, views, frames = _scene_inputs({i: (["front_door", "roof"], "side") for i in range(5)})
     assert wk.pick_condition_images(reads, views, frames) == []
+
+
+# ------------------------------------------------------------------------------------- E5 per-stage models
+
+
+@dataclass
+class _NamedLLM(ScriptedLLM):
+    name: str = "fake-l5"
+
+    @property
+    def model_id(self) -> str:
+        return self.name
+
+
+def _named(name: str, **overrides: Handler) -> _NamedLLM:
+    handlers: dict[str, Handler] = {
+        "survey": _survey,
+        "detect": _front_detect,
+        "verify": _verify,
+        **overrides,
+    }
+    return _NamedLLM(name=name, **handlers)  # type: ignore[arg-type]
+
+
+def _stage_setup(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, **settings_kw: Any
+) -> tuple[_NamedLLM, dict[str, _NamedLLM]]:
+    settings = Settings(_env_file=None, output_dir=tmp_path / "outputs", **settings_kw)  # type: ignore[call-arg]
+    monkeypatch.setattr(wk, "get_settings", lambda: settings)
+    default = _named("m-default", condition=_condition(_judgement(1, "headlight", "ok")))
+    others = {
+        "m-detect": _named("m-detect"),
+        "m-cond": _named("m-cond", condition=_condition(_judgement(1, "headlight", "ok"))),
+    }
+    monkeypatch.setattr(wk, "default_client", lambda: default)
+    monkeypatch.setattr(wk, "_client_for_model", lambda model: others[model])
+    return default, others
+
+
+def test_stage_model_overrides_route_only_their_stage(
+    video: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    default, others = _stage_setup(
+        monkeypatch,
+        tmp_path,
+        l5_condition_check=True,
+        l5_detect_model="m-detect",
+        l5_condition_model="m-cond",
+    )
+    result = wk.analyse_video(video, element_id="car", workers=1)
+    assert set(others["m-detect"].calls) == {"DetectBatchRead"}
+    assert others["m-cond"].calls == ["ConditionRead"]
+    assert "DetectBatchRead" not in default.calls and "ConditionRead" not in default.calls
+    assert "SurveyRead" in default.calls
+    assert result.meta.extra["detect_model"] == "m-detect"
+    assert result.meta.extra["condition_model"] == "m-cond"
+
+
+def test_blank_stage_override_means_default_client_and_unchanged_meta(
+    video: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    default, others = _stage_setup(
+        monkeypatch, tmp_path, l5_condition_check=True, l5_detect_model="  ", l5_condition_model=""
+    )
+    result = wk.analyse_video(video, element_id="car", workers=1)
+    assert not others["m-detect"].calls and not others["m-cond"].calls
+    assert {"DetectBatchRead", "ConditionRead"} <= set(default.calls)
+    assert "detect_model" not in result.meta.extra and "condition_model" not in result.meta.extra
+
+
+def test_injected_client_serves_every_stage_despite_overrides(
+    video: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _, others = _stage_setup(monkeypatch, tmp_path, l5_detect_model="m-detect")
+    injected = _named("m-injected")
+    result = wk.analyse_video(video, element_id="car", client=injected, workers=1)
+    assert "DetectBatchRead" in injected.calls and not others["m-detect"].calls
+    assert "detect_model" not in result.meta.extra
+
+
+def test_unavailable_override_model_gives_typed_error_not_a_crash(
+    video: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _stage_setup(monkeypatch, tmp_path, l5_detect_model="m-detect")
+
+    def refuse(_model: str) -> _NamedLLM:
+        raise ExternalServiceError("no access to model")
+
+    monkeypatch.setattr(wk, "_client_for_model", refuse)
+    result = wk.analyse_video(video, element_id="car", workers=1)
+    assert result.status is Status.ERROR and not result.damages
+
+
+def test_call_budget_stays_28_with_condition_on_and_overrides(
+    video: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _stage_setup(monkeypatch, tmp_path, l5_condition_check=True, l5_detect_model="m-detect")
+    assert wk.MAX_CALLS_PER_VIDEO == 28
+    result = wk.analyse_video(video, element_id="car", workers=1)
+    assert result.meta.extra["llm_calls"] <= wk.MAX_CALLS_PER_VIDEO

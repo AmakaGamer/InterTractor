@@ -31,3 +31,26 @@ def test_valid_fallback_kept_and_bogus_still_rejected(monkeypatch: pytest.Monkey
     monkeypatch.setenv("RODI_VLM_FALLBACK_PROVIDER", "bogus")
     with pytest.raises(ValidationError):
         Settings(_env_file=None)  # type: ignore[call-arg]
+
+
+def test_l5_stage_models_blank_is_unset_and_images_default_frames(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("RODI_L5_DETECT_MODEL", "  ")
+    monkeypatch.setenv("RODI_L5_CONDITION_MODEL", "m-x")
+    cfg = Settings(_env_file=None)  # type: ignore[call-arg]
+    assert cfg.l5_detect_model is None and cfg.l5_condition_model == "m-x"
+    assert cfg.l5_condition_images == "frames"
+
+
+def test_l5_condition_images_rejects_unknown_value(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("RODI_L5_CONDITION_IMAGES", "mosaic")
+    with pytest.raises(ValidationError):
+        Settings(_env_file=None)  # type: ignore[call-arg]
+    monkeypatch.setenv("RODI_L5_CONDITION_IMAGES", "tiles")
+    assert Settings(_env_file=None).l5_condition_images == "tiles"  # type: ignore[call-arg]
+
+
+def test_l2_model_blank_is_unset(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("RODI_L2_MODEL", " ")
+    assert Settings(_env_file=None).l2_model is None  # type: ignore[call-arg]
+    monkeypatch.setenv("RODI_L2_MODEL", "m-l2")
+    assert Settings(_env_file=None).l2_model == "m-l2"  # type: ignore[call-arg]

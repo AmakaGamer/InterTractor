@@ -537,3 +537,64 @@ def test_allow_miss_without_cache_only_is_refused(tmp_path: Path, capsys: pytest
     code = ev.main(["--dataset-dir", str(tmp_path), "--gt", str(gt_path), "--allow-miss", "ConditionRead"])
     assert code == 2
     assert "--allow-miss needs" in capsys.readouterr().err
+
+
+def test_select_cars_filters_inside_split_and_rejects_out_of_split_names() -> None:
+    gt = {"cars": {"angel": {}, "bea": {}, "elisenda": {}}}
+    assert ev.select_cars(gt, "tune", ["bea"]) == ["bea"]
+    assert ev.select_cars(gt, "heldout", ["elisenda"]) == ["elisenda"]
+    assert ev.select_cars(gt, "tune") == ["angel", "bea"]
+    with pytest.raises(ev.EvalInputError):
+        ev.select_cars(gt, "tune", ["elisenda"])  # heldout car needs --split heldout
+    with pytest.raises(ev.EvalInputError):
+        ev.select_cars(gt, "all", ["nobody"])
+
+
+def test_max_live_stops_at_n_live_calls_then_raises_cache_miss(tmp_path: Path) -> None:
+    from pydantic import BaseModel
+
+    from rodi.llm import CachedVisionClient, ImageInput, RawResult
+
+    class ConditionRead(BaseModel):
+        x: int
+
+    provider_calls: list[str] = []
+
+    class Client(CachedVisionClient):
+        provider_name = "test"  # type: ignore[assignment]
+
+        def _call_provider(self, *, prompt, images, json_schema):  # type: ignore[no-untyped-def]
+            provider_calls.append(prompt)
+            return RawResult(text='{"x": 3}')
+
+        def _is_transient(self, exc: BaseException) -> bool:
+            return False
+
+    client = Client(model="m", cache_dir=tmp_path)
+    image = ImageInput(data=b"\xff\xd8abc", mime_type="image/jpeg")
+    with ev.cache_only_mode(["ConditionRead"], max_live=1) as stats:
+        client.generate_structured(prompt="a", images=[image], schema=ConditionRead, prompt_version="v")
+        with pytest.raises(ev.CacheMissError):
+            client.generate_structured(prompt="b", images=[image], schema=ConditionRead, prompt_version="v")
+    assert provider_calls == ["a"] and stats["live"] == 1 and stats["misses"] == 1
+
+
+def test_max_live_needs_allow_miss_and_rejects_negative(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    gt_path, _ = _write_gt_and_preds(tmp_path)
+    base = ["--dataset-dir", str(tmp_path), "--gt", str(gt_path)]
+    assert ev.main([*base, "--run", "--cache-only", "--max-live", "1"]) == 2
+    assert "--max-live needs" in capsys.readouterr().err
+    with pytest.raises(SystemExit):
+        ev.main([*base, "--max-live", "-1"])
+
+
+def test_cars_flag_restricts_run_and_unknown_car_exits_2(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    gt_path, pred_dir = _write_gt_and_preds(tmp_path)
+    base = ["--dataset-dir", str(tmp_path), "--gt", str(gt_path), "--pred-dir", str(pred_dir)]
+    assert ev.main([*base, "--cars", "t1"]) == 0
+    assert ev.main([*base, "--cars", "zzz"]) == 2
+    assert "not in split" in capsys.readouterr().err
