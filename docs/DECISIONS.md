@@ -437,3 +437,16 @@ Template:
   `DROP_BELOW` 0.25 with gpt-5.5 (F1 0.681 on tune but precision 0.667 < 0.70 floor).
 - **Impact:** **C:** the intake sheet lists fewer zones as clean (more "no revisado"); no contract or API change.
   **All:** `RODI_L5_DETECT_MODEL=gpt-5.5` is available if precision matters more in a demo; cold runs then cost more.
+
+## D-037 · L5 diff: match threshold 0.45 after a semi-synthetic calibration; "new" items stay hedged
+- **When / who:** Sun 2026-11-29 · A
+- **Status:** active (refines D-021; semi-synthetic pairs from RODI's videos, no real check-in/check-out pairs)
+- **Decision:** `rodi.damage.diff.MIN_MATCH_SIMILARITY` 0.40 → 0.45, so a damage on a neighbouring panel with only a
+  related type (0.70 × 0.60 = 0.42) is reported as new instead of being absorbed by an old one. Other weights unchanged.
+  `eval/l5_diff_calib.py` (score / halves / make-reversed / reshoot) is the calibration tool.
+- **Why:** on time-reversed re-analyses of the 4 tune cars, transplanted new damage is found 64 → 71 of 90, false "new"
+  claims (15/29) and planted-damage recall (24/25) unchanged; held-out car identical (`docs/experiments/l5.md`).
+- **Alternatives:** keep 0.40 (knife edge right at a common pair); 0.50+ (same numbers, less margin for real matches).
+- **Impact:** **C:** in a re-shoot 30–52 % of "new" items are damages the check-in missed, not new damage: keep showing
+  every new item as "posible daño nuevo — verificar" with the check-in photo of that zone; only a zone the check-in
+  listed clean supports "nuevo". No contract or API change.
