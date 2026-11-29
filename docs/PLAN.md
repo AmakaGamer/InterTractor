@@ -79,13 +79,14 @@ Rule of thumb from RODI: *one level done well beats five half-done* — if a lev
 - [ ] M4: README sections — *A's done (run, `rodi.cli all`, L1/L2/L5 method + numbers, AI services table); B (L3) and C (API/app/report) placeholders marked in README*
 
 ## Workstream B — Tread depth (L3)
-**Status:** M0 + eval harness + quality gate + D-020 (ex-D-011, renumbered on rebase) + README L3 section + **baseline pipeline stages 1–7 landed** (coin-reference method, synthetic-fixture tested, 107 tread tests pass). Awaiting close-up coin-in-groove photos + gauge readings to calibrate and run eval · **Blockers:** gauge data
-- [x] M0: `rodi/tread` stub conforming to `TreadResult`; capture protocol v0 (what the receptionist shoots, references allowed)
-- [ ] M1: dataset — ≥20 tyres × inner/centre/outer gauge readings + 1–3 photos each, `data/own/tread/labels.csv`
+**Status:** M0 + eval harness + quality gate + baseline stages 1–7 + **real-photo tuning on 17 coin-in-groove + 8 tyre1 shots** (2026-11-28). Coin detector v2 (D-021): 1/17 → 17/17 detection on phone shots via downscaled gold-HSV + HoughCircles. Coin-first groove ROI (D-022): bypasses global groove detector when a coin is present, 0/17 → 15/17 end-to-end depth. Depth saturates at 0.0/3.5 mm because current shots are near-top-down; `rodi/tread/depth.py` now surfaces an actionable "tilt phone ~30° and re-shoot" `VALUE_CLAMPED` flag. Capture protocol v0 updated for ~30° tilt + `WRONG_TILT` reject. 131 tread tests pass · **Blockers:** one tyre re-shot at ~30° tilt + gauge readings to validate a real MAE number; `tyre1_measured/` caliper photos not yet transcribed to `labels.csv`
+- [x] M0: `rodi/tread` stub conforming to `TreadResult`; capture protocol v0 — now v0.1 with ~30° tilt requirement (D-022)
+- [ ] M1: dataset — ≥20 tyres × inner/centre/outer gauge readings + 1–3 photos each, `data/own/tread/labels.csv` — *17 coin-example shots + 8 tyre1 shots organised in `data/own/tread/{coin_examples,tyre1_measured}/`; tyre1 caliper reads pending human transcription*
 - [x] M1: baseline method — stages 1 (preprocess), 2 (coin), 3 (grooves), 4 (zones), 5 (scale), 6 (depth), 7 (aggregator) wired in `rodi/tread/measure.py`; eval harness `eval/l3_eval.py` ready (MAE/bias/%≤0.5·1.0/worst 5). Plan: `.work/plans/l3_baseline.md`.
-- [ ] M2: LOTO calibration + iterate to ≤0.5 mm on held-out; wire into CLI end-to-end (currently served via `rodi/services.py`)
-- [~] M3: bad photos → explicit flags via `rodi/tread/quality.py` (BLURRY/LOW_RES/GLARE/UNDER-/OVER-/OBJECT_NOT_FOUND), surfaced on `TreadResult` (D-020); UNMEASURABLE reasons differentiate "no usable photos" vs "reference not found" vs "no zone could be measured"; manual-entry fallback = C's UI turf; tuning when close-up shots land
-- [~] M4: README L3 section landed; numbers for slides wait on data
+- [x] M1b: real-photo robustness — coin detector v2 (D-021) + coin-first groove ROI (D-022) + BLURRY threshold re-calibrated 100→35 (D-021); end-to-end 15/17 phone shots return a depth
+- [ ] M2: LOTO calibration + iterate to ≤0.5 mm on held-out; wire into CLI end-to-end (currently served via `rodi/services.py`) — *blocked on one ~30° tilted re-shoot with gauge readings; current near-top-down shots make depth saturate even though pipeline runs*
+- [~] M3: bad photos → explicit flags via `rodi/tread/quality.py` (D-020) + silent-clamp guard in `depth.py` (actionable tilt hint when coin is near-top-down, D-022); UNMEASURABLE reasons differentiate "no usable photos" vs "reference not found" vs "no zone could be measured"; manual-entry fallback = C's UI turf
+- [~] M4: README L3 section landed; `data/own/tread/README.md` documents the re-shoot protocol; numbers for slides wait on one tilted re-shoot
 
 ## Workstream C — App & reports
 **Status:** M1 built: capture flow + review/edit (D-019), 130 Flutter + 317 API tests green; video verified on the real phone (720p, ~33 MB per 90 s); full timed run pending; next M2 (L4 report) · **Blockers:** none (0.5 mm manual tread uncertainty + tread photo order to agree with B)
