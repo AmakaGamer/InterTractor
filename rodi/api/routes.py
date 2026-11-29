@@ -14,7 +14,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Annotated, Literal, Self
 
-from fastapi import APIRouter, BackgroundTasks, File, Request, UploadFile
+from fastapi import APIRouter, BackgroundTasks, File, Form, Request, UploadFile
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from rodi.api.errors import ApiProblem
@@ -51,6 +51,7 @@ from rodi.contracts import (
     ReviewDecision,
     Status,
     TreadResult,
+    TreadZone,
     TyreCodeResult,
     TyrePosition,
     Vehicle,
@@ -59,6 +60,7 @@ from rodi.contracts import (
     updated,
 )
 from rodi.damage.diff import compare_walkarounds
+from rodi.scoring import zone_key
 from rodi.services import Services
 
 logger = logging.getLogger(__name__)
@@ -233,6 +235,18 @@ async def get_inspection(request: Request, inspection_id: str) -> Inspection:
     return _store(request).get(inspection_id).inspection
 
 
+def _tread_zones(zone_tags: list[str] | None) -> list[TreadZone | None] | None:
+    """D-043: the optional ``zones`` form field, one per file -> zones; an unknown value is None, never a 422.
+
+    None when no value names a zone, so measurers without the argument keep working. A list whose length differs
+    from the files is passed on as is: L3 ignores it and flags the result.
+    """
+    if not zone_tags:
+        return None
+    zones = [TreadZone(z) if (z := zone_key(tag)) else None for tag in zone_tags]
+    return zones if any(z is not None for z in zones) else None
+
+
 async def _tyre_upload(
     request: Request,
     background: BackgroundTasks,
@@ -240,6 +254,7 @@ async def _tyre_upload(
     position_raw: str,
     files: list[UploadFile],
     part: TyrePart,
+    zone_tags: list[str] | None = None,
 ) -> Job:
     _store(request).get(inspection_id)  # 404 before anything touches the disk
     position = _parse_position(position_raw)
@@ -271,8 +286,12 @@ async def _tyre_upload(
     else:
         kind = JobKind.TREAD
 
+        zones = _tread_zones(zone_tags)
+
         def work() -> JobResult:
-            return services.measure_tread(paths, element_id=element_id, position=position)
+            if zones is None:
+                return services.measure_tread(paths, element_id=element_id, position=position)
+            return services.measure_tread(paths, element_id=element_id, position=position, zones=zones)
 
         def fallback(reason: str) -> JobResult:
             return TreadResult.failed(
@@ -314,8 +333,12 @@ async def upload_tread(
     inspection_id: str,
     position: str,
     files: Annotated[list[UploadFile] | None, File()] = None,
+    zones: Annotated[list[str] | None, Form()] = None,
 ) -> Job:
-    return await _tyre_upload(request, background, inspection_id, position, files or [], "tread")
+    """1-3 tread photos; optional ``zones`` (repeated, same order as ``files``): inner | centre | outer (D-043)."""
+    return await _tyre_upload(
+        request, background, inspection_id, position, files or [], "tread", zone_tags=zones
+    )
 
 
 @router.post("/inspections/{inspection_id}/walkaround", status_code=202, response_model=Job)
