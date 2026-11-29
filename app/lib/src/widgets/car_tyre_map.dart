@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import '../api/rodi_api.dart';
@@ -44,17 +45,30 @@ const List<TyrePosition> carWheels = [
   TyrePosition.rr,
 ];
 
-/// Top-down car: the navigation of the tyre photos. Tap a wheel to shoot it; the active wheel pulses twice and
-/// keeps a yellow ring; each half of a wheel fills when its photo is taken. With [walkProgress] it instead shows
-/// the 360° walk-around as a ring around the car.
-class CarTyreMap extends StatelessWidget {
+// The map is drawn in a 104 x 128 design space (UI v2 mock) and scaled to [CarTyreMap.height].
+const double _vbW = 104;
+const double _vbH = 128;
+const double _wheelW = 16;
+const double _wheelH = 30;
+const Map<TyrePosition, Offset> _wheelAt = {
+  TyrePosition.fl: Offset(10, 22),
+  TyrePosition.fr: Offset(78, 22),
+  TyrePosition.rl: Offset(10, 76),
+  TyrePosition.rr: Offset(78, 76),
+};
+
+/// Top-down car: the navigation of the tyre photos. Tap a wheel to shoot it. Each wheel is split in two halves
+/// (top = flanco, bottom = banda) that fill when their photo is taken; the half to shoot next pulses yellow and
+/// the active wheel keeps a yellow outline. With [walkProgress] it instead shows the 360° walk-around as a
+/// yellow ring around the car.
+class CarTyreMap extends StatefulWidget {
   const CarTyreMap({
     super.key,
     this.wheels = const {},
     this.active,
     this.activeKind,
     this.onWheelTap,
-    this.height = 160,
+    this.height = 148,
     this.walkProgress,
     this.dark = true,
   });
@@ -71,59 +85,130 @@ class CarTyreMap extends StatelessWidget {
   /// Colours for a dark (camera) or light (data screen) background.
   final bool dark;
 
-  static const double aspect = 0.5; // car width / height
+  /// Width / height of the drawing.
+  static const double aspect = _vbW / _vbH;
+
+  @override
+  State<CarTyreMap> createState() => _CarTyreMapState();
+}
+
+class _CarTyreMapState extends State<CarTyreMap>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _pulse = AnimationController(
+    vsync: this,
+    duration: RodiMotion.pulse,
+  );
+
+  /// Whether the half to shoot next is still empty (only then it blinks).
+  bool get _wantsPulse {
+    final a = widget.active;
+    final k = widget.activeKind;
+    if (a == null || k == null || widget.walkProgress != null) return false;
+    return (widget.wheels[a] ?? const WheelStatus()).of(k) == ShotMark.empty;
+  }
+
+  bool _wasPulsing = false;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _sync(targetChanged: false);
+  }
+
+  @override
+  void didUpdateWidget(CarTyreMap old) {
+    super.didUpdateWidget(old);
+    _sync(
+      targetChanged:
+          old.active != widget.active || old.activeKind != widget.activeKind,
+    );
+  }
+
+  /// Three blinks, then still: draws the eye when the target changes without blinking forever.
+  void _sync({required bool targetChanged}) {
+    final reduce = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
+    final wants = _wantsPulse;
+    final justWanted = wants && !_wasPulsing;
+    _wasPulsing = wants;
+    if (!wants || reduce) {
+      _pulse.stop();
+      return;
+    }
+    if (targetChanged || justWanted) {
+      _pulse
+        ..reset()
+        ..repeat(count: 3);
+    }
+  }
+
+  @override
+  void dispose() {
+    _pulse.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
-    final ring = walkProgress != null;
-    final carH = ring ? height * 0.78 : height;
-    final carW = carH * aspect;
-    final boxW = ring ? height * 0.78 : carW + carH * 0.16;
+    final ring = widget.walkProgress != null;
+    final h = widget.height;
+    final w = h * CarTyreMap.aspect;
+    final s = h / _vbH;
     return SizedBox(
-      width: boxW,
-      height: height,
+      width: w,
+      height: h,
       child: Stack(
-        alignment: Alignment.center,
         children: [
           Positioned.fill(
-            child: CustomPaint(
-              painter: _CarPainter(
-                dark: dark,
-                carSize: Size(carW, carH),
-                walkProgress: walkProgress,
+            child: ExcludeSemantics(
+              child: AnimatedBuilder(
+                animation: _pulse,
+                builder: (context, _) => CustomPaint(
+                  painter: _MapPainter(
+                    dark: widget.dark,
+                    wheels: widget.wheels,
+                    active: widget.active,
+                    activeKind: widget.activeKind,
+                    walkProgress: widget.walkProgress,
+                    // 1 -> 0.35 -> 1 over one pulse, like the mock.
+                    pulse: _pulse.isAnimating
+                        ? math.sin(_pulse.value * math.pi)
+                        : 0,
+                  ),
+                ),
               ),
             ),
           ),
           if (!ring)
-            for (final pos in carWheels)
-              _wheelAt(context, pos, Size(boxW, height), Size(carW, carH)),
+            for (final pos in carWheels) _hit(pos, s),
         ],
       ),
     );
   }
 
-  Widget _wheelAt(BuildContext context, TyrePosition pos, Size box, Size car) {
-    final left = pos == TyrePosition.fl || pos == TyrePosition.rl;
-    final front = pos == TyrePosition.fl || pos == TyrePosition.fr;
-    final w = car.width * 0.3;
-    final h = car.height * 0.2;
-    final carLeft = (box.width - car.width) / 2;
-    final carTop = (box.height - car.height) / 2;
-    final cx = carLeft + (left ? car.width * 0.06 : car.width * 0.94);
-    final cy = carTop + (front ? car.height * 0.25 : car.height * 0.76);
+  /// Transparent tap target around a wheel (6 design units of slack, like the mock), with the spoken status.
+  Widget _hit(TyrePosition pos, double s) {
+    final at = _wheelAt[pos]!;
+    const pad = 6.0;
+    final status = widget.wheels[pos] ?? const WheelStatus();
+    final tap = widget.onWheelTap;
+    final label =
+        '${wheelName(pos)}: ${Strings.kindSidewall} ${_markWord(status.sidewall)}, '
+        '${Strings.kindTread} ${_markWord(status.tread)}';
     return Positioned(
-      left: cx - w / 2,
-      top: cy - h / 2,
-      width: w,
-      height: h,
-      child: _Wheel(
-        key: Key('wheel-${pos.wire}'),
-        position: pos,
-        status: wheels[pos] ?? const WheelStatus(),
-        active: pos == active,
-        activeKind: pos == active ? activeKind : null,
-        dark: dark,
-        onTap: onWheelTap == null ? null : () => onWheelTap!(pos),
+      left: (at.dx - pad) * s,
+      top: (at.dy - pad) * s,
+      width: (_wheelW + 2 * pad) * s,
+      height: (_wheelH + 2 * pad) * s,
+      child: Semantics(
+        button: tap != null,
+        selected: pos == widget.active,
+        label: label,
+        excludeSemantics: true,
+        child: GestureDetector(
+          key: Key('wheel-${pos.wire}'),
+          behavior: HitTestBehavior.opaque,
+          onTap: tap == null ? null : () => tap(pos),
+        ),
       ),
     );
   }
@@ -144,402 +229,196 @@ String wheelName(TyrePosition p) => switch (p) {
   _ => p.wire,
 };
 
-class _Wheel extends StatefulWidget {
-  const _Wheel({
-    super.key,
-    required this.position,
-    required this.status,
+/// Car body seen from above (front at the top), the wheels and, optionally, the walk-around ring.
+class _MapPainter extends CustomPainter {
+  _MapPainter({
+    required this.dark,
+    required this.wheels,
     required this.active,
     required this.activeKind,
-    required this.dark,
-    required this.onTap,
-  });
-
-  final TyrePosition position;
-  final WheelStatus status;
-  final bool active;
-  final TyreShotKind? activeKind;
-  final bool dark;
-  final VoidCallback? onTap;
-
-  @override
-  State<_Wheel> createState() => _WheelState();
-}
-
-class _WheelState extends State<_Wheel> with SingleTickerProviderStateMixin {
-  late final AnimationController _pulse = AnimationController(
-    vsync: this,
-    duration: RodiMotion.pulse,
-  );
-
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    if (widget.active && !_pulse.isAnimating && _pulse.value == 0) _start();
-  }
-
-  @override
-  void didUpdateWidget(_Wheel old) {
-    super.didUpdateWidget(old);
-    if (widget.active && (!old.active || old.activeKind != widget.activeKind)) {
-      _start();
-    }
-  }
-
-  /// Two pulses, then still: draws the eye when the target changes without blinking forever.
-  void _start() {
-    if (MediaQuery.maybeDisableAnimationsOf(context) ?? false) return;
-    _pulse
-      ..reset()
-      ..repeat(count: 2);
-  }
-
-  @override
-  void dispose() {
-    _pulse.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final s = widget.status;
-    final label =
-        '${wheelName(widget.position)}: ${Strings.kindSidewall} ${_markWord(s.sidewall)}, '
-        '${Strings.kindTread} ${_markWord(s.tread)}';
-    final tyre = widget.dark ? const Color(0xFF141416) : RodiColors.ink;
-    return Semantics(
-      button: widget.onTap != null,
-      selected: widget.active,
-      label: label,
-      excludeSemantics: true,
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTap: widget.onTap,
-        child: AnimatedBuilder(
-          animation: _pulse,
-          builder: (context, child) {
-            final t = _pulse.isAnimating
-                ? math.sin(_pulse.value * math.pi)
-                : 0.0;
-            return CustomPaint(
-              painter: _WheelPainter(
-                status: s,
-                active: widget.active,
-                activeKind: widget.activeKind,
-                tyre: tyre,
-                glow: t,
-              ),
-            );
-          },
-        ),
-      ),
-    );
-  }
-}
-
-class _WheelPainter extends CustomPainter {
-  _WheelPainter({
-    required this.status,
-    required this.active,
-    required this.activeKind,
-    required this.tyre,
-    required this.glow,
-  });
-
-  final WheelStatus status;
-  final bool active;
-  final TyreShotKind? activeKind;
-  final Color tyre;
-  final double glow;
-
-  Color _fill(ShotMark m) => switch (m) {
-    ShotMark.empty => Colors.transparent,
-    ShotMark.uploading => RodiColors.yellow.withValues(alpha: 0.55),
-    ShotMark.done => RodiColors.yellow,
-    ShotMark.failed => RodiColors.danger,
-  };
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final r = Radius.circular(size.width * 0.38);
-    final rect = Offset.zero & size;
-    final rr = RRect.fromRectAndRadius(rect, r);
-
-    if (active && glow > 0) {
-      canvas.drawRRect(
-        rr.inflate(3 + 6 * glow),
-        Paint()
-          ..color = RodiColors.yellow.withValues(alpha: 0.45 * (1 - glow) + 0.1)
-          ..maskFilter = MaskFilter.blur(BlurStyle.normal, 4 + 4 * glow),
-      );
-    }
-    canvas.drawRRect(rr, Paint()..color = tyre);
-
-    // Halves: top = flanco, bottom = banda (inset so the tyre outline stays visible).
-    final inset = rect.deflate(size.width * 0.16);
-    final gap = size.height * 0.04;
-    final half = (inset.height - gap) / 2;
-    final top = Rect.fromLTWH(inset.left, inset.top, inset.width, half);
-    final bottom = Rect.fromLTWH(
-      inset.left,
-      inset.top + half + gap,
-      inset.width,
-      half,
-    );
-    final ir = Radius.circular(inset.width * 0.3);
-    for (final (rectHalf, kind) in [
-      (top, TyreShotKind.sidewall),
-      (bottom, TyreShotKind.tread),
-    ]) {
-      final m = status.of(kind);
-      final rrHalf = RRect.fromRectAndRadius(rectHalf, ir);
-      if (m == ShotMark.empty) {
-        canvas.drawRRect(
-          rrHalf,
-          Paint()
-            ..style = PaintingStyle.stroke
-            ..strokeWidth = 1.2
-            ..color = RodiColors.steel.withValues(alpha: 0.8),
-        );
-      } else {
-        canvas.drawRRect(rrHalf, Paint()..color = _fill(m));
-      }
-      if (active && activeKind == kind) {
-        canvas.drawRRect(
-          rrHalf.inflate(1.5),
-          Paint()
-            ..style = PaintingStyle.stroke
-            ..strokeWidth = 2
-            ..color = RodiColors.white,
-        );
-      }
-    }
-
-    if (active) {
-      canvas.drawRRect(
-        rr.inflate(2),
-        Paint()
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = 2.5
-          ..color = RodiColors.yellow,
-      );
-    } else if (status.complete && !status.anyFailed) {
-      // Small check badge on finished wheels.
-      final c = Offset(size.width, 0);
-      canvas.drawCircle(
-        c,
-        size.width * 0.3,
-        Paint()..color = RodiColors.success,
-      );
-      final p = Path()
-        ..moveTo(c.dx - size.width * 0.13, c.dy)
-        ..lineTo(c.dx - size.width * 0.03, c.dy + size.width * 0.1)
-        ..lineTo(c.dx + size.width * 0.15, c.dy - size.width * 0.1);
-      canvas.drawPath(
-        p,
-        Paint()
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = 1.8
-          ..strokeCap = StrokeCap.round
-          ..color = RodiColors.white,
-      );
-    }
-  }
-
-  @override
-  bool shouldRepaint(_WheelPainter old) =>
-      old.status != status ||
-      old.active != active ||
-      old.activeKind != activeKind ||
-      old.glow != glow ||
-      old.tyre != tyre;
-}
-
-/// Car body seen from above (front at the top) and, optionally, the walk-around ring.
-class _CarPainter extends CustomPainter {
-  _CarPainter({
-    required this.dark,
-    required this.carSize,
     required this.walkProgress,
+    required this.pulse,
   });
 
   final bool dark;
-  final Size carSize;
+  final Map<TyrePosition, WheelStatus> wheels;
+  final TyrePosition? active;
+  final TyreShotKind? activeKind;
   final double? walkProgress;
+  final double pulse;
 
   @override
   void paint(Canvas canvas, Size size) {
-    final w = carSize.width;
-    final h = carSize.height;
-    final o = Offset((size.width - w) / 2, (size.height - h) / 2);
-    final body = dark ? const Color(0xFF55565B) : RodiColors.white;
-    final edge = dark ? const Color(0xFF7A7B80) : const Color(0xFFBDBDC3);
-    final glass = dark ? const Color(0xFF2A2B2E) : const Color(0xFFD9DAE0);
-    final roof = dark ? const Color(0xFF4A4B50) : RodiColors.mist;
-
-    if (walkProgress != null) _paintRing(canvas, size);
-
-    Offset p(double x, double y) => o + Offset(x * w, y * h);
-
-    // Body: rounded nose and tail, slightly narrower at the front.
-    final bodyPath = Path()
-      ..moveTo(p(0.5, 0.0).dx, p(0.5, 0.0).dy)
-      ..cubicTo(
-        p(0.86, 0.0).dx,
-        p(0.86, 0.0).dy,
-        p(0.92, 0.04).dx,
-        p(0.92, 0.12).dy,
-        p(0.92, 0.16).dx,
-        p(0.92, 0.16).dy,
-      )
-      ..lineTo(p(0.94, 0.86).dx, p(0.94, 0.86).dy)
-      ..cubicTo(
-        p(0.94, 0.96).dx,
-        p(0.94, 0.96).dy,
-        p(0.86, 1.0).dx,
-        p(0.86, 1.0).dy,
-        p(0.5, 1.0).dx,
-        p(0.5, 1.0).dy,
-      )
-      ..cubicTo(
-        p(0.14, 1.0).dx,
-        p(0.14, 1.0).dy,
-        p(0.06, 0.96).dx,
-        p(0.06, 0.96).dy,
-        p(0.06, 0.86).dx,
-        p(0.06, 0.86).dy,
-      )
-      ..lineTo(p(0.08, 0.16).dx, p(0.08, 0.16).dy)
-      ..cubicTo(
-        p(0.08, 0.12).dx,
-        p(0.08, 0.04).dy,
-        p(0.14, 0.0).dx,
-        p(0.14, 0.0).dy,
-        p(0.5, 0.0).dx,
-        p(0.5, 0.0).dy,
-      )
-      ..close();
-    if (!dark) {
-      canvas.drawShadow(bodyPath, Colors.black, 3, false);
+    canvas.save();
+    canvas.scale(size.height / _vbH);
+    if (walkProgress != null) _paintRing(canvas, walkProgress!);
+    _paintBody(canvas);
+    for (final pos in carWheels) {
+      _paintWheel(canvas, pos);
     }
-    canvas.drawPath(bodyPath, Paint()..color = body);
+    canvas.restore();
+  }
+
+  void _paintBody(Canvas canvas) {
+    final body = dark ? RodiColors.graphite : RodiColors.white;
+    final edge = dark
+        ? RodiColors.steel.withValues(alpha: 0.7)
+        : RodiColors.line;
+    final glass = dark ? const Color(0xFF3C3C40) : RodiColors.mist;
+    final path = Path()
+      ..moveTo(30, 22)
+      ..cubicTo(30, 10, 40, 6, 52, 6)
+      ..cubicTo(64, 6, 74, 10, 74, 22)
+      ..lineTo(74, 106)
+      ..cubicTo(74, 118, 64, 122, 52, 122)
+      ..cubicTo(40, 122, 30, 118, 30, 106)
+      ..close();
+    if (!dark) canvas.drawShadow(path, Colors.black, 3, false);
+    canvas.drawPath(path, Paint()..color = body);
     canvas.drawPath(
-      bodyPath,
+      path,
       Paint()
         ..style = PaintingStyle.stroke
-        ..strokeWidth = 1.2
+        ..strokeWidth = 1.5
         ..color = edge,
     );
+    final glassPaint = Paint()..color = glass;
+    canvas.drawPath(
+      Path()
+        ..moveTo(36, 40)
+        ..cubicTo(44, 35, 60, 35, 68, 40)
+        ..lineTo(65, 55)
+        ..lineTo(39, 55)
+        ..close(),
+      glassPaint,
+    );
+    canvas.drawPath(
+      Path()
+        ..moveTo(39, 84)
+        ..lineTo(65, 84)
+        ..lineTo(68, 96)
+        ..cubicTo(60, 101, 44, 101, 36, 96)
+        ..close(),
+      glassPaint,
+    );
+  }
 
-    // Mirrors.
-    for (final x in [0.06, 0.94]) {
-      final c = p(x, 0.33);
+  Color _fill(ShotMark m) {
+    final done = dark ? RodiColors.white : RodiColors.yellow;
+    return switch (m) {
+      ShotMark.empty => Colors.transparent,
+      ShotMark.uploading => done.withValues(alpha: 0.55),
+      ShotMark.done => done,
+      ShotMark.failed => RodiColors.danger,
+    };
+  }
+
+  void _paintWheel(Canvas canvas, TyrePosition pos) {
+    final at = _wheelAt[pos]!;
+    final ring = walkProgress != null;
+    final status = ring
+        ? const WheelStatus(sidewall: ShotMark.done, tread: ShotMark.done)
+        : wheels[pos] ?? const WheelStatus();
+    final isActive = !ring && pos == active;
+    final whole = Rect.fromLTWH(at.dx, at.dy, _wheelW, _wheelH);
+    if (!dark) {
       canvas.drawRRect(
-        RRect.fromRectAndRadius(
-          Rect.fromCenter(
-            center: c + Offset((x < 0.5 ? -1 : 1) * w * 0.05, 0),
-            width: w * 0.1,
-            height: h * 0.03,
-          ),
-          Radius.circular(w * 0.03),
-        ),
-        Paint()..color = edge,
+        RRect.fromRectAndRadius(whole, const Radius.circular(5)),
+        Paint()..color = RodiColors.ink,
       );
     }
-
-    // Windscreen, roof, rear window.
-    final windscreen = Path()
-      ..moveTo(p(0.2, 0.36).dx, p(0.2, 0.36).dy)
-      ..quadraticBezierTo(
-        p(0.5, 0.27).dx,
-        p(0.5, 0.27).dy,
-        p(0.8, 0.36).dx,
-        p(0.8, 0.36).dy,
-      )
-      ..lineTo(p(0.74, 0.44).dx, p(0.74, 0.44).dy)
-      ..quadraticBezierTo(
-        p(0.5, 0.4).dx,
-        p(0.5, 0.4).dy,
-        p(0.26, 0.44).dx,
-        p(0.26, 0.44).dy,
-      )
-      ..close();
-    canvas.drawPath(windscreen, Paint()..color = glass);
-    canvas.drawRRect(
-      RRect.fromRectAndRadius(
-        Rect.fromLTRB(
-          p(0.25, 0.45).dx,
-          p(0.25, 0.45).dy,
-          p(0.75, 0.75).dx,
-          p(0.75, 0.75).dy,
-        ),
-        Radius.circular(w * 0.08),
+    final halves = [
+      (
+        TyreShotKind.sidewall,
+        Rect.fromLTWH(at.dx, at.dy, _wheelW, _wheelH / 2),
       ),
-      Paint()..color = roof,
+      (
+        TyreShotKind.tread,
+        Rect.fromLTWH(at.dx, at.dy + _wheelH / 2, _wheelW, _wheelH / 2),
+      ),
+    ];
+    for (final (kind, rect) in halves) {
+      final mark = status.of(kind);
+      final rr = RRect.fromRectAndRadius(rect, const Radius.circular(3));
+      if (mark != ShotMark.empty) {
+        canvas.drawRRect(rr, Paint()..color = _fill(mark));
+        if (mark == ShotMark.failed) _paintCross(canvas, rect.center);
+      } else if (isActive && activeKind == kind) {
+        // The half to shoot next: yellow, blinking (1 -> 0.35).
+        canvas.drawRRect(
+          rr,
+          Paint()
+            ..color = RodiColors.yellow.withValues(alpha: 1 - 0.65 * pulse),
+        );
+      }
+    }
+    // Divider between the halves, then the outline (yellow and thicker on the active wheel).
+    canvas.drawLine(
+      Offset(at.dx, at.dy + _wheelH / 2),
+      Offset(at.dx + _wheelW, at.dy + _wheelH / 2),
+      Paint()
+        ..strokeWidth = 1.5
+        ..color = dark ? RodiColors.ink : RodiColors.graphite,
     );
-    final rear = Path()
-      ..moveTo(p(0.26, 0.77).dx, p(0.26, 0.77).dy)
-      ..quadraticBezierTo(
-        p(0.5, 0.8).dx,
-        p(0.5, 0.8).dy,
-        p(0.74, 0.77).dx,
-        p(0.74, 0.77).dy,
-      )
-      ..lineTo(p(0.78, 0.84).dx, p(0.78, 0.84).dy)
-      ..quadraticBezierTo(
-        p(0.5, 0.88).dx,
-        p(0.5, 0.88).dy,
-        p(0.22, 0.84).dx,
-        p(0.22, 0.84).dy,
-      )
-      ..close();
-    canvas.drawPath(rear, Paint()..color = glass);
-
-    // Headlights (brand yellow, dim) and tail lights.
-    for (final x in [0.22, 0.78]) {
-      canvas.drawRRect(
-        RRect.fromRectAndRadius(
-          Rect.fromCenter(
-            center: p(x, 0.045),
-            width: w * 0.2,
-            height: h * 0.018,
-          ),
-          Radius.circular(h * 0.01),
-        ),
-        Paint()..color = RodiColors.yellow.withValues(alpha: dark ? 0.75 : 0.9),
-      );
-      canvas.drawRRect(
-        RRect.fromRectAndRadius(
-          Rect.fromCenter(
-            center: p(x, 0.975),
-            width: w * 0.2,
-            height: h * 0.016,
-          ),
-          Radius.circular(h * 0.01),
-        ),
-        Paint()..color = RodiColors.danger.withValues(alpha: 0.8),
-      );
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(whole, const Radius.circular(5)),
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = isActive ? 3 : 1.5
+        ..color = isActive ? RodiColors.yellow : RodiColors.steel,
+    );
+    if (!ring && !isActive && status.complete && !status.anyFailed) {
+      _paintCheck(canvas, at);
     }
   }
 
-  void _paintRing(Canvas canvas, Size size) {
-    final rect = Rect.fromCenter(
-      center: size.center(Offset.zero),
-      width: size.width * 0.92,
-      height: size.height * 0.96,
-    );
-    final track = Paint()
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 6
+  /// "x" on a failed half: the state is never colour alone.
+  void _paintCross(Canvas canvas, Offset c) {
+    final p = Paint()
+      ..strokeWidth = 1.6
       ..strokeCap = StrokeCap.round
-      ..color = (dark ? RodiColors.white : RodiColors.ink).withValues(
-        alpha: 0.14,
-      );
-    canvas.drawOval(rect, track);
-    final progress = (walkProgress ?? 0).clamp(0.0, 1.0);
-    if (progress <= 0) return;
+      ..color = RodiColors.white;
+    canvas.drawLine(c + const Offset(-3, -3), c + const Offset(3, 3), p);
+    canvas.drawLine(c + const Offset(3, -3), c + const Offset(-3, 3), p);
+  }
+
+  /// Small check badge on a wheel whose two photos exist.
+  void _paintCheck(Canvas canvas, Offset at) {
+    final c = Offset(at.dx + _wheelW, at.dy);
+    canvas.drawCircle(c, 5.5, Paint()..color = RodiColors.success);
+    canvas.drawPath(
+      Path()
+        ..moveTo(c.dx - 2.6, c.dy)
+        ..lineTo(c.dx - 0.7, c.dy + 2)
+        ..lineTo(c.dx + 2.8, c.dy - 2),
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.5
+        ..strokeCap = StrokeCap.round
+        ..strokeJoin = StrokeJoin.round
+        ..color = RodiColors.white,
+    );
+  }
+
+  void _paintRing(Canvas canvas, double progress) {
+    final rect = Rect.fromCenter(
+      center: const Offset(52, 64),
+      width: 100,
+      height: 122,
+    );
+    canvas.drawOval(
+      rect,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 5
+        ..color = (dark ? RodiColors.white : RodiColors.ink).withValues(
+          alpha: dark ? 0.16 : 0.12,
+        ),
+    );
+    final p = progress.clamp(0.0, 1.0);
+    if (p <= 0) return;
     const start = -math.pi / 2;
-    final sweep = 2 * math.pi * progress;
+    final sweep = 2 * math.pi * p;
     canvas.drawArc(
       rect,
       start,
@@ -547,11 +426,11 @@ class _CarPainter extends CustomPainter {
       false,
       Paint()
         ..style = PaintingStyle.stroke
-        ..strokeWidth = 6
+        ..strokeWidth = 5
         ..strokeCap = StrokeCap.round
         ..color = RodiColors.yellow,
     );
-    // "You are here" dot.
+    // "You are here" dot at the head of the arc.
     final a = start + sweep;
     final dot = Offset(
       rect.center.dx + rect.width / 2 * math.cos(a),
@@ -559,16 +438,19 @@ class _CarPainter extends CustomPainter {
     );
     canvas.drawCircle(
       dot,
-      9,
-      Paint()..color = RodiColors.yellow.withValues(alpha: 0.3),
+      6.5,
+      Paint()..color = RodiColors.yellow.withValues(alpha: 0.35),
     );
-    canvas.drawCircle(dot, 6, Paint()..color = RodiColors.yellow);
-    canvas.drawCircle(dot, 2.5, Paint()..color = RodiColors.ink);
+    canvas.drawCircle(dot, 4.5, Paint()..color = RodiColors.yellow);
+    canvas.drawCircle(dot, 1.8, Paint()..color = RodiColors.ink);
   }
 
   @override
-  bool shouldRepaint(_CarPainter old) =>
+  bool shouldRepaint(_MapPainter old) =>
       old.dark != dark ||
-      old.carSize != carSize ||
-      old.walkProgress != walkProgress;
+      old.active != active ||
+      old.activeKind != activeKind ||
+      old.walkProgress != walkProgress ||
+      old.pulse != pulse ||
+      !mapEquals(old.wheels, wheels);
 }

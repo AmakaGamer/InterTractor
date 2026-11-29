@@ -10,6 +10,7 @@ import '../theme/rodi_theme.dart';
 import '../widgets/camera_guard.dart';
 import '../widgets/car_tyre_map.dart';
 import '../widgets/fade_swap.dart';
+import '../widgets/shot_header.dart';
 
 /// Hard limit of one walk-around take (human decision, plan M1-4): the recording stops by itself.
 const Duration defaultVideoMaxDuration = Duration(seconds: 90);
@@ -237,236 +238,232 @@ class _VideoScreenState extends State<VideoScreen> {
     return (_elapsed.inMilliseconds / target.inMilliseconds).clamp(0.0, 1.0);
   }
 
+  /// Tip highlighted now: the first one before recording, then they take turns every few seconds as a reminder.
+  int get _tipIndex => _recording
+      ? (_elapsed.inSeconds ~/ 6) % Strings.walkaroundTips.length
+      : 0;
+
   @override
   Widget build(BuildContext context) {
     final text = Theme.of(context).textTheme;
-    return Stack(
-      children: [
-        Positioned.fill(child: widget.controller.capture.preview()),
-        SafeArea(
-          child: Column(
-            children: [
-              Padding(
-                padding: const EdgeInsets.fromLTRB(
-                  RodiSpace.m,
-                  RodiSpace.s,
-                  RodiSpace.m,
-                  0,
-                ),
-                child: DecoratedBox(
-                  decoration: BoxDecoration(
-                    color: RodiColors.ink.withValues(alpha: 0.82),
-                    borderRadius: BorderRadius.circular(RodiRadius.l),
-                    border: Border.all(
-                      color: Colors.white.withValues(alpha: 0.08),
+    final capture = widget.controller.capture;
+    return ListenableBuilder(
+      listenable: widget.controller,
+      builder: (context, _) {
+        final queued = widget.controller.videoQueued;
+        return Stack(
+          children: [
+            Positioned.fill(child: capture.preview()),
+            Column(
+              children: [
+                CameraTopOverlay(
+                  leading: _recording || widget.onBack == null
+                      ? const SizedBox(width: 48, height: 48)
+                      : CameraRoundButton(
+                          key: const Key('back-to-photos'),
+                          icon: Icons.arrow_back_rounded,
+                          tooltip: Strings.backToPhotos,
+                          onPressed: _busy ? null : widget.onBack,
+                        ),
+                  center: FadeSwap(
+                    value: _recording,
+                    slide: Offset.zero,
+                    child: _recording
+                        ? _Timer(clock: _clock)
+                        : TextButton.icon(
+                            key: const Key('skip-video'),
+                            onPressed: _busy ? null : widget.onFinished,
+                            icon: const Icon(Icons.skip_next_rounded, size: 20),
+                            label: const Text(Strings.skipVideo),
+                            style: TextButton.styleFrom(
+                              foregroundColor: RodiColors.white,
+                              minimumSize: const Size(48, 48),
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: RodiSpace.s,
+                              ),
+                            ),
+                          ),
+                  ),
+                  trailing: capture is TorchCapable
+                      ? CameraTorchButton(torch: capture as TorchCapable)
+                      : const SizedBox(width: 48, height: 48),
+                  title: Text(
+                    Strings.walkaroundTitle,
+                    maxLines: 2,
+                    style: text.headlineSmall?.copyWith(
+                      color: RodiColors.white,
                     ),
                   ),
-                  child: Padding(
-                    padding: const EdgeInsets.all(RodiSpace.m),
-                    child: Row(
-                      children: [
-                        TweenAnimationBuilder<double>(
-                          tween: Tween(end: _walkProgress),
-                          duration: RodiMotion.of(context, _tick),
-                          builder: (context, v, _) => CarTyreMap(
-                            key: const Key('walk-ring'),
-                            height: 112,
-                            walkProgress: v,
-                          ),
-                        ),
-                        const SizedBox(width: RodiSpace.m),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                Strings.eyebrowWalkaround,
-                                style: text.labelSmall?.copyWith(
-                                  color: RodiColors.yellow,
-                                ),
-                              ),
-                              const SizedBox(height: RodiSpace.xs),
-                              Text(
-                                Strings.walkaroundTitle,
-                                style: text.titleLarge?.copyWith(
-                                  color: RodiColors.white,
-                                ),
-                              ),
-                              const SizedBox(height: RodiSpace.xs),
-                              FadeSwap(
-                                value: (_recording, _walkProgress >= 1),
-                                child: Text(
-                                  !_recording
-                                      ? Strings.walkaroundHint
-                                      : (_walkProgress >= 1
-                                            ? Strings.walkaroundLapDone
-                                            : Strings.walkaroundRecordingHint),
-                                  style: text.bodySmall,
-                                ),
-                              ),
-                              const SizedBox(height: RodiSpace.s),
-                              Row(
-                                children: [
-                                  _RecDot(on: _recording),
-                                  const SizedBox(width: RodiSpace.s),
-                                  Text(
-                                    _clock,
-                                    key: const Key('video-timer'),
-                                    style: text.headlineMedium?.copyWith(
-                                      color: _recording
-                                          ? RodiColors.white
-                                          : RodiColors.steel,
-                                      fontFeatures: tabularFigures,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ],
-                          ),
-                        ),
-                      ],
+                  chip: const CameraChip(text: Strings.camVideoChip),
+                  line: FadeSwap(
+                    value: (_recording, _walkProgress >= 1),
+                    slide: const Offset(0, 0.2),
+                    child: Text(
+                      !_recording
+                          ? Strings.walkaroundHint
+                          : (_walkProgress >= 1
+                                ? Strings.walkaroundLapDone
+                                : Strings.walkaroundRecordingHint),
+                      style: text.bodySmall,
                     ),
                   ),
-                ),
-              ),
-              const Spacer(),
-              AnimatedSize(
-                duration: RodiMotion.of(context, RodiMotion.base),
-                child: _error == null
-                    ? const SizedBox(width: double.infinity)
-                    : Padding(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: RodiSpace.l,
-                        ),
-                        child: Container(
-                          padding: const EdgeInsets.all(RodiSpace.m),
-                          decoration: BoxDecoration(
-                            color: RodiColors.danger.withValues(alpha: 0.92),
-                            borderRadius: BorderRadius.circular(RodiRadius.m),
-                          ),
-                          child: Row(
-                            children: [
-                              const Icon(
-                                Icons.error_rounded,
-                                color: RodiColors.white,
-                              ),
-                              const SizedBox(width: RodiSpace.s),
-                              Expanded(
-                                child: Text(
-                                  _error!,
-                                  style: text.bodyMedium?.copyWith(
-                                    color: RodiColors.white,
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
+                  map: Semantics(
+                    container: true,
+                    label: Strings.camWalkRingLabel,
+                    child: TweenAnimationBuilder<double>(
+                      tween: Tween(end: _walkProgress),
+                      duration: RodiMotion.of(context, _tick),
+                      builder: (context, v, _) => CarTyreMap(
+                        key: const Key('walk-ring'),
+                        height: 148,
+                        walkProgress: v,
                       ),
-              ),
-              Container(
-                padding: const EdgeInsets.fromLTRB(
-                  RodiSpace.xl,
-                  RodiSpace.xl,
-                  RodiSpace.xl,
-                  RodiSpace.l,
-                ),
-                decoration: BoxDecoration(
-                  gradient: LinearGradient(
-                    begin: Alignment.topCenter,
-                    end: Alignment.bottomCenter,
-                    colors: [
-                      RodiColors.ink.withValues(alpha: 0),
-                      RodiColors.ink.withValues(alpha: 0.85),
-                    ],
+                    ),
                   ),
                 ),
-                child: Column(
-                  children: [
-                    AnimatedSize(
+                Expanded(
+                  child: Align(
+                    alignment: Alignment.bottomCenter,
+                    child: AnimatedSize(
                       duration: RodiMotion.of(context, RodiMotion.base),
                       curve: RodiMotion.curve,
-                      child: _recording
+                      child: _error == null
                           ? const SizedBox(width: double.infinity)
-                          : const Padding(
-                              padding: EdgeInsets.only(bottom: RodiSpace.l),
-                              child: _WalkTips(),
-                            ),
+                          : _ErrorBanner(message: _error!),
                     ),
-                    SizedBox(
-                      width: double.infinity,
-                      height: 72,
-                      child: FilledButton.icon(
-                        key: const Key('record-toggle'),
-                        onPressed: _busy ? null : (_recording ? _stop : _start),
-                        style: FilledButton.styleFrom(
-                          backgroundColor: _recording
-                              ? RodiColors.white
-                              : RodiColors.danger,
-                          foregroundColor: _recording
-                              ? RodiColors.ink
-                              : RodiColors.white,
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(RodiRadius.l),
-                          ),
-                        ),
-                        icon: Icon(
-                          _recording
-                              ? Icons.stop_rounded
-                              : Icons.fiber_manual_record_rounded,
-                          color: _recording
-                              ? RodiColors.danger
-                              : RodiColors.white,
-                          size: 28,
-                        ),
-                        label: Text(
-                          _recording ? Strings.recordStop : Strings.recordStart,
-                        ),
-                      ),
-                    ),
-                    if (!_recording && widget.controller.picker != null)
-                      Padding(
-                        padding: const EdgeInsets.only(top: RodiSpace.s),
-                        child: OutlinedButton.icon(
-                          key: const Key('pick-video'),
-                          onPressed: _busy ? null : _pickVideo,
-                          icon: const Icon(Icons.video_library_rounded),
-                          label: const Text(Strings.pickVideo),
-                          style: OutlinedButton.styleFrom(
-                            minimumSize: const Size(48, 48),
-                          ),
-                        ),
-                      ),
-                    if (!_recording)
-                      Padding(
-                        padding: const EdgeInsets.only(top: RodiSpace.s),
-                        child: TextButton.icon(
-                          key: const Key('skip-video'),
-                          onPressed: _busy ? null : widget.onFinished,
-                          icon: const Icon(Icons.skip_next_rounded),
-                          label: const Text(Strings.skipVideo),
-                          style: TextButton.styleFrom(
-                            foregroundColor: RodiColors.white,
-                            minimumSize: const Size(48, 48),
-                          ),
-                        ),
-                      ),
-                    if (!_recording && widget.onBack != null)
-                      Padding(
-                        padding: const EdgeInsets.only(top: RodiSpace.s),
-                        child: TextButton.icon(
-                          onPressed: _busy ? null : widget.onBack,
-                          icon: const Icon(Icons.arrow_back_rounded),
-                          label: const Text(Strings.backToPhotos),
-                          style: TextButton.styleFrom(
-                            foregroundColor: RodiColors.white,
-                          ),
-                        ),
-                      ),
-                  ],
+                  ),
                 ),
+                _tray(context, queued: queued),
+              ],
+            ),
+          ],
+        );
+      },
+    );
+  }
+
+  Widget _tray(BuildContext context, {required bool queued}) {
+    final canPick = !_recording && widget.controller.picker != null;
+    final ready = queued && !_recording && !_busy;
+    return ColoredBox(
+      color: RodiColors.ink,
+      child: SafeArea(
+        top: false,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(
+            RodiSpace.l,
+            RodiSpace.m,
+            RodiSpace.l,
+            RodiSpace.xl,
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              _WalkTips(current: _tipIndex),
+              const SizedBox(height: RodiSpace.m),
+              Row(
+                children: [
+                  Expanded(
+                    child: Align(
+                      alignment: Alignment.centerLeft,
+                      child: canPick
+                          ? CameraSquareButton(
+                              key: const Key('pick-video'),
+                              icon: Icons.video_library_rounded,
+                              tooltip: Strings.pickVideo,
+                              onPressed: _busy ? null : _pickVideo,
+                            )
+                          : const SizedBox(width: 48, height: 48),
+                    ),
+                  ),
+                  CameraShutter(
+                    key: const Key('record-toggle'),
+                    style: _recording
+                        ? ShutterStyle.recording
+                        : ShutterStyle.record,
+                    tooltip: _recording
+                        ? Strings.recordStop
+                        : Strings.recordStart,
+                    onPressed: _busy ? null : (_recording ? _stop : _start),
+                  ),
+                  Expanded(
+                    child: Align(
+                      alignment: Alignment.centerRight,
+                      child: CameraNextButton(
+                        key: const Key('review-video'),
+                        enabled: ready,
+                        caption: queued
+                            ? Strings.camReviewReady
+                            : Strings.camReviewAfterLap,
+                        label: Strings.camReview,
+                        onPressed: widget.onFinished,
+                      ),
+                    ),
+                  ),
+                ],
               ),
             ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _ErrorBanner extends StatelessWidget {
+  const _ErrorBanner({required this.message});
+
+  final String message;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.all(RodiSpace.l),
+      child: Container(
+        padding: const EdgeInsets.all(RodiSpace.m),
+        decoration: BoxDecoration(
+          color: RodiColors.danger.withValues(alpha: 0.92),
+          borderRadius: BorderRadius.circular(RodiRadius.m),
+        ),
+        child: Row(
+          children: [
+            const Icon(Icons.error_rounded, color: RodiColors.white),
+            const SizedBox(width: RodiSpace.s),
+            Expanded(
+              child: Text(
+                message,
+                style: Theme.of(
+                  context,
+                ).textTheme.bodyMedium?.copyWith(color: RodiColors.white),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Red dot + mm:ss while recording (tabular digits: the clock does not jitter).
+class _Timer extends StatelessWidget {
+  const _Timer({required this.clock});
+
+  final String clock;
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        const _RecDot(),
+        const SizedBox(width: RodiSpace.s),
+        Text(
+          clock,
+          key: const Key('video-timer'),
+          style: Theme.of(context).textTheme.titleLarge?.copyWith(
+            color: RodiColors.white,
+            fontWeight: FontWeight.w800,
+            fontFeatures: tabularFigures,
           ),
         ),
       ],
@@ -474,39 +471,43 @@ class _VideoScreenState extends State<VideoScreen> {
   }
 }
 
-/// Three numbered steps shown before recording (words, not sentences: one sentence max over the camera).
+/// The three tips as chips, the current one highlighted (words, not sentences: one sentence max over the camera).
 class _WalkTips extends StatelessWidget {
-  const _WalkTips();
+  const _WalkTips({required this.current});
+
+  final int current;
 
   @override
   Widget build(BuildContext context) {
-    final style = Theme.of(context).textTheme.labelMedium?.copyWith(
-      color: RodiColors.white,
-      letterSpacing: 0.2,
-    );
-    return Row(
+    final style = Theme.of(
+      context,
+    ).textTheme.labelMedium?.copyWith(letterSpacing: 0.2);
+    return Wrap(
       key: const Key('walk-tips'),
+      spacing: RodiSpace.s - 2,
+      runSpacing: RodiSpace.s - 2,
+      alignment: WrapAlignment.center,
       children: [
         for (final (i, tip) in Strings.walkaroundTips.indexed)
-          Expanded(
-            child: Column(
-              children: [
-                Container(
-                  width: 28,
-                  height: 28,
-                  alignment: Alignment.center,
-                  decoration: const BoxDecoration(
-                    shape: BoxShape.circle,
-                    color: RodiColors.yellow,
-                  ),
-                  child: Text(
-                    '${i + 1}',
-                    style: style?.copyWith(color: RodiColors.ink),
-                  ),
-                ),
-                const SizedBox(height: RodiSpace.xs),
-                Text(tip, textAlign: TextAlign.center, style: style),
-              ],
+          AnimatedContainer(
+            duration: RodiMotion.of(context, RodiMotion.base),
+            curve: RodiMotion.curve,
+            padding: const EdgeInsets.symmetric(
+              horizontal: RodiSpace.m - 2,
+              vertical: RodiSpace.xs + 1,
+            ),
+            decoration: BoxDecoration(
+              color: i == current ? RodiColors.white : RodiColors.graphite,
+              borderRadius: BorderRadius.circular(RodiRadius.m),
+            ),
+            child: Text(
+              tip,
+              style: style?.copyWith(
+                color: i == current
+                    ? RodiColors.ink
+                    : RodiColors.white.withValues(alpha: 0.85),
+                fontWeight: i == current ? FontWeight.w800 : FontWeight.w600,
+              ),
             ),
           ),
       ],
@@ -514,33 +515,47 @@ class _WalkTips extends StatelessWidget {
   }
 }
 
-/// Red recording dot: solid and softly breathing while recording, a grey ring otherwise.
-class _RecDot extends StatelessWidget {
-  const _RecDot({required this.on});
+/// Red recording dot, softly breathing while it is on screen (the timer only exists while recording).
+class _RecDot extends StatefulWidget {
+  const _RecDot();
 
-  final bool on;
+  @override
+  State<_RecDot> createState() => _RecDotState();
+}
+
+class _RecDotState extends State<_RecDot> with SingleTickerProviderStateMixin {
+  late final AnimationController _c = AnimationController(
+    vsync: this,
+    duration: RodiMotion.pulse,
+  );
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (MediaQuery.maybeDisableAnimationsOf(context) ?? false) {
+      _c.stop();
+    } else if (!_c.isAnimating) {
+      _c.repeat(reverse: true);
+    }
+  }
+
+  @override
+  void dispose() {
+    _c.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
-    return AnimatedContainer(
-      duration: RodiMotion.of(context, RodiMotion.base),
-      width: 14,
-      height: 14,
-      decoration: BoxDecoration(
-        shape: BoxShape.circle,
-        color: on ? RodiColors.danger : Colors.transparent,
-        border: Border.all(
-          color: on ? RodiColors.danger : RodiColors.steel,
-          width: 2,
+    return FadeTransition(
+      opacity: Tween(begin: 0.35, end: 1.0).animate(_c),
+      child: Container(
+        width: 12,
+        height: 12,
+        decoration: const BoxDecoration(
+          shape: BoxShape.circle,
+          color: RodiColors.danger,
         ),
-        boxShadow: on
-            ? [
-                BoxShadow(
-                  color: RodiColors.danger.withValues(alpha: 0.6),
-                  blurRadius: 10,
-                ),
-              ]
-            : const [],
       ),
     );
   }

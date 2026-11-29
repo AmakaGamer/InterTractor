@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -13,6 +15,7 @@ import '../state/queue_store.dart';
 import '../theme/rodi_theme.dart';
 import '../widgets/camera_guard.dart';
 import '../widgets/car_tyre_map.dart';
+import '../widgets/fade_swap.dart';
 import '../widgets/framing_guide.dart';
 import '../widgets/shot_header.dart';
 import '../widgets/upload_badge.dart';
@@ -38,7 +41,6 @@ class CaptureScreen extends StatefulWidget {
 
 class _CaptureScreenState extends State<CaptureScreen> {
   late bool _videoStage = widget.controller.photosComplete;
-  bool _returnedToPhotos = false;
   final _releaseHook = CameraReleaseHook();
 
   @override
@@ -113,14 +115,10 @@ class _CaptureScreenState extends State<CaptureScreen> {
                 onFinished: widget.onFinished,
                 maxDuration: widget.videoMaxDuration,
                 releaseHook: _releaseHook,
-                onBack: () => setState(() {
-                  _videoStage = false;
-                  _returnedToPhotos = true;
-                }),
+                onBack: () => setState(() => _videoStage = false),
               )
             : PhotoStage(
                 controller: widget.controller,
-                autoAdvance: !_returnedToPhotos,
                 onPhotosDone: () => setState(() => _videoStage = true),
               ),
       ),
@@ -128,55 +126,50 @@ class _CaptureScreenState extends State<CaptureScreen> {
   }
 }
 
-/// Tyre photos: live preview with a framing guide, the car map (tap a wheel to shoot it), shutter with flash and
-/// haptics, "Añadir otra", "Repetir", per-slot upload chips and the advisory quality check.
+/// Tyre photos: live preview with a framing guide, the top overlay with the car map (tap a wheel to jump to it),
+/// and a tray with the thumbnails of the current step, the shutter and "Siguiente". The shutter ALWAYS adds a photo
+/// to the current step and stays on it; only "Siguiente", a wheel tap or "Saltar al vídeo" change the step.
 class PhotoStage extends StatefulWidget {
   const PhotoStage({
     super.key,
     required this.controller,
     required this.onPhotosDone,
-    this.autoAdvance = true,
   });
 
   final InspectionController controller;
-  final VoidCallback onPhotosDone;
 
-  /// Jump to the video as soon as the last required photo is taken.
-  final bool autoAdvance;
+  /// Go to the video (every required photo is taken, or the receptionist skips the rest).
+  final VoidCallback onPhotosDone;
 
   @override
   State<PhotoStage> createState() => _PhotoStageState();
 }
 
 class _PhotoStageState extends State<PhotoStage>
-    with TickerProviderStateMixin {
+    with SingleTickerProviderStateMixin {
   bool _busy = false;
 
-  /// Slot picked by the receptionist (wheel or kind tap); null = follow the plan order.
-  ShotSlot? _chosen;
+  /// The step being shot. Never changes by itself after a photo.
+  late ShotSlot _cur;
 
   late final AnimationController _flash = AnimationController(
     vsync: this,
     duration: const Duration(milliseconds: 260),
   );
 
-  /// Post-shot confirmation pill ("Flanco guardado · Ahora: Banda"): fades in, stays, fades out (finite).
-  late final AnimationController _feedback = AnimationController(
-    vsync: this,
-    duration: const Duration(milliseconds: 2200),
-  );
-  String? _feedbackText;
-
   InspectionController get _c => widget.controller;
+
+  @override
+  void initState() {
+    super.initState();
+    _cur = _c.currentSlot ?? _c.plan.slots.last;
+  }
 
   @override
   void dispose() {
     _flash.dispose();
-    _feedback.dispose();
     super.dispose();
   }
-
-  ShotSlot? get _active => _chosen ?? _c.currentSlot;
 
   ShotSlot? _slotOf(TyrePosition position, TyreShotKind kind) {
     for (final s in _c.plan.slots) {
@@ -211,56 +204,71 @@ class _PhotoStageState extends State<PhotoStage>
       ),
   };
 
-  void _select(ShotSlot? slot) {
-    if (slot == null || _busy) return;
+  void _select(ShotSlot slot) {
+    if (_busy) return;
     HapticFeedback.selectionClick();
-    setState(() => _chosen = slot == _c.currentSlot ? null : slot);
+    setState(() => _cur = slot);
   }
 
+  /// Tap a wheel: its first step that still needs a photo, else one with room. Tapping the wheel being shot
+  /// switches to its other half (flanco <-> banda).
   void _onWheelTap(TyrePosition position) {
     final slots = _slotsOf(position).toList();
     if (slots.isEmpty) return;
+    if (position == _cur.position) {
+      final other = slots.where((s) => s.id != _cur.id).firstOrNull;
+      if (other != null) _select(other);
+      return;
+    }
     final open = slots.where((s) => _c.shotsFor(s) < s.minShots).firstOrNull;
     final roomy = slots.where((s) => _c.shotsFor(s) < s.maxShots).firstOrNull;
     _select(open ?? roomy ?? slots.first);
   }
 
-  void _onKindTap(TyreShotKind kind) {
-    final active = _active ?? _c.plan.slots.last;
-    _select(_slotOf(active.position, kind));
-  }
-
-  /// After a photo of [slot] is queued: stay on the tyre until both photos exist, then follow the plan.
-  void _advanceAfter(ShotSlot slot) {
-    final wasComplete = _tyreComplete(slot.position);
-    if (_chosen != null && _c.shotsFor(_chosen!) >= _chosen!.minShots) {
-      final nextInTyre = _slotsOf(
-        slot.position,
-      ).where((s) => _c.shotsFor(s) < s.minShots).firstOrNull;
-      _chosen = nextInTyre;
+  /// First step after the current one (plan order, wrapping) that still needs photos; null when none does.
+  ShotSlot? _nextOpen() {
+    final slots = _c.plan.slots;
+    final i = slots.indexWhere((s) => s.id == _cur.id);
+    for (var k = 1; k < slots.length; k++) {
+      final s = slots[(i + k) % slots.length];
+      if (_c.shotsFor(s) < s.minShots) return s;
     }
-    if (wasComplete) HapticFeedback.heavyImpact();
-    final next = _active;
-    _feedbackText = wasComplete
-        ? (next == null
-              ? Strings.tyreDone(positionName(slot.position))
-              : Strings.tyreDoneNext(
-                  positionName(slot.position),
-                  positionName(next.position),
-                ))
-        : Strings.savedNext(
-            kindName(slot.kind),
-            next == null ? null : kindName(next.kind),
-            feminine: slot.kind == TyreShotKind.tread,
-          );
-    _feedback.forward(from: 0);
+    return null;
   }
 
-  /// Camera shot, or with [gallery] a photo chosen from the gallery / a file (same checks and queue).
-  Future<void> _shoot({ShotSlot? slot, bool gallery = false}) async {
+  /// Where "Siguiente" goes, in two words: the other half of this tyre, the next tyre or the video.
+  String _nextCaption(ShotSlot? next) {
+    if (next == null) return Strings.camNextVideo;
+    if (next.position == _cur.position) {
+      return next.kind == TyreShotKind.sidewall
+          ? Strings.kindSidewall
+          : Strings.kindTreadShort;
+    }
+    return switch (next.position) {
+      TyrePosition.fl => Strings.camPosFlNext,
+      TyrePosition.fr => Strings.camPosFrNext,
+      TyrePosition.rl => Strings.camPosRlNext,
+      TyrePosition.rr => Strings.camPosRrNext,
+      _ => positionName(next.position),
+    };
+  }
+
+  void _onNext(ShotSlot? next) {
     if (_busy) return;
-    final target = slot ?? _active;
-    if (target == null) return;
+    HapticFeedback.selectionClick();
+    if (next == null) {
+      widget.onPhotosDone();
+    } else {
+      setState(() => _cur = next);
+    }
+  }
+
+  /// Camera shot, or with [gallery] a photo chosen from the gallery / a file (same checks and queue). Always for
+  /// the current step; the step does not change afterwards.
+  Future<void> _shoot({bool gallery = false}) async {
+    if (_busy) return;
+    final target = _cur;
+    final wasComplete = _tyreComplete(target.position);
     setState(() => _busy = true);
     if (!gallery) HapticFeedback.mediumImpact();
     try {
@@ -269,31 +277,32 @@ class _PhotoStageState extends State<PhotoStage>
           : await _c.shoot(slot: target);
       if (!mounted || outcome == null) return; // picker cancelled
       if (outcome.isQueued) {
-        _flash.forward(from: 0);
-        setState(() => _advanceAfter(target));
+        _afterQueued(target, wasComplete: wasComplete);
       } else {
         setState(() => _busy = false);
         final keep = await _askQuality(outcome);
+        if (!mounted || keep != true) return;
+        setState(() => _busy = true);
+        await _c.keepAnyway(outcome);
         if (!mounted) return;
-        if (keep == true) {
-          setState(() => _busy = true);
-          await _c.keepAnyway(outcome);
-          if (!mounted) return;
-          setState(() => _advanceAfter(target));
-        } else {
-          return;
-        }
-      }
-      if (widget.autoAdvance && _c.photosComplete && _chosen == null) {
-        widget.onPhotosDone();
+        _afterQueued(target, wasComplete: wasComplete);
       }
     } on CaptureException catch (e) {
       if (!e.isCancelled) _toast(Strings.captureFailed);
     } on StateError {
-      // slot full or no inspection: the buttons are disabled in those cases, nothing to do
+      // slot full or no inspection: the shutter is disabled in those cases, nothing to do
     } finally {
       if (mounted) setState(() => _busy = false);
     }
+  }
+
+  void _afterQueued(ShotSlot slot, {required bool wasComplete}) {
+    _flash.forward(from: 0);
+    // The second half of a tyre was just completed: a stronger tap than the usual shutter one.
+    if (!wasComplete && _tyreComplete(slot.position)) {
+      HapticFeedback.heavyImpact();
+    }
+    setState(() {});
   }
 
   Future<bool?> _askQuality(ShotOutcome outcome) {
@@ -304,11 +313,15 @@ class _PhotoStageState extends State<PhotoStage>
     );
   }
 
+  /// "Repetir": drops the newest photo and goes back to its step.
   Future<void> _redo() async {
     if (_busy) return;
+    final slotId = _c.queue.lastPhotoSlotId;
+    final slot = slotId == null ? null : _c.plan.slotById(slotId);
     setState(() => _busy = true);
     try {
-      await _c.redoLast();
+      final removed = await _c.redoLast();
+      if (removed && slot != null && mounted) _cur = slot;
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -325,24 +338,25 @@ class _PhotoStageState extends State<PhotoStage>
     return ListenableBuilder(
       listenable: _c,
       builder: (context, _) {
-        final chosen = _chosen;
-        if (chosen != null && _c.plan.slotById(chosen.id) == null) {
-          _chosen = null;
-        }
-        final active = _active;
-        final lastSlotId = _c.queue.lastPhotoSlotId;
-        final lastSlot = lastSlotId == null
-            ? null
-            : _c.plan.slotById(lastSlotId);
-        final headerSlot = active ?? _c.plan.slots.last;
+        if (_c.plan.slotById(_cur.id) == null) _cur = _c.plan.slots.first;
+        final cur = _cur;
+        final shots = _c.shotsFor(cur);
+        final full = shots >= cur.maxShots;
+        final enough = shots >= cur.minShots;
         final complete = _c.photosComplete;
-        final full = active != null && _c.shotsFor(active) >= active.maxShots;
+        final next = _nextOpen();
         final capture = _c.capture;
+        final lastSlotId = _c.queue.lastPhotoSlotId;
+        final left = (_c.plan.requiredPhotoCount - _c.requiredShotsTaken).clamp(
+          0,
+          _c.plan.requiredPhotoCount,
+        );
+        final item = _c.queue.items
+            .where((i) => !i.isVideo && i.slotId == cur.id)
+            .firstOrNull;
         return Stack(
           children: [
             Positioned.fill(child: capture.preview()),
-            if (active != null && !full)
-              Positioned.fill(child: FramingGuide(kind: active.kind)),
             Positioned.fill(
               child: IgnorePointer(
                 child: AnimatedBuilder(
@@ -355,133 +369,62 @@ class _PhotoStageState extends State<PhotoStage>
                 ),
               ),
             ),
-            SafeArea(
-              child: Column(
-                children: [
-                  ShotHeader(
-                    slot: headerSlot,
-                    taken: _c.requiredShotsTaken,
-                    total: _c.plan.requiredPhotoCount,
-                    wheels: _wheels,
-                    activePosition: active?.position,
-                    activeKind: active?.kind,
-                    onWheelTap: _busy ? null : _onWheelTap,
-                    onKindTap: _busy || active == null ? null : _onKindTap,
-                    shotsOfKind: (kind) {
-                      final s = _slotOf(headerSlot.position, kind);
-                      return s == null ? 0 : _c.shotsFor(s);
-                    },
-                    allDone: complete && chosen == null,
-                    torch: capture is TorchCapable
-                        ? capture as TorchCapable
-                        : null,
+            Column(
+              children: [
+                ShotHeader(
+                  slot: cur,
+                  photosLeft: left,
+                  wheels: _wheels,
+                  activePosition: cur.position,
+                  activeKind: cur.kind,
+                  onWheelTap: _busy ? null : _onWheelTap,
+                  onClose: () => Navigator.of(context).maybePop(),
+                  onSkip: complete || _busy ? null : widget.onPhotosDone,
+                  torch: capture is TorchCapable
+                      ? capture as TorchCapable
+                      : null,
+                ),
+                Expanded(
+                  child: Stack(
+                    children: [
+                      if (!full)
+                        Positioned.fill(child: FramingGuide(kind: cur.kind)),
+                    ],
                   ),
-                  if (_c.requiredShotsTaken == 0 && chosen == null)
-                    const Padding(
-                      padding: EdgeInsets.only(top: RodiSpace.s),
-                      child: _Pill(
-                        icon: Icons.touch_app_rounded,
-                        text: Strings.tapWheelHint,
-                      ),
-                    ),
-                  const Spacer(),
-                  AnimatedBuilder(
-                    animation: _feedback,
-                    builder: (context, _) {
-                      final v = _feedback.value;
-                      if (!_feedback.isAnimating || _feedbackText == null) {
-                        return const SizedBox.shrink();
-                      }
-                      final opacity = v < 0.1
-                          ? v * 10
-                          : (v > 0.8 ? (1 - v) * 5 : 1.0);
-                      return Opacity(
-                        opacity: opacity.clamp(0.0, 1.0),
-                        child: Transform.translate(
-                          offset: Offset(0, 8 * (1 - opacity)),
-                          child: Padding(
-                            padding: const EdgeInsets.only(
-                              bottom: RodiSpace.s,
-                            ),
-                            child: _Pill(
-                              key: const Key('shot-feedback'),
-                              icon: Icons.check_circle_rounded,
-                              iconColor: RodiColors.success,
-                              text: _feedbackText!,
-                              strong: true,
-                            ),
-                          ),
-                        ),
-                      );
-                    },
-                  ),
-                  if (complete && chosen != null)
-                    Padding(
-                      padding: const EdgeInsets.only(bottom: RodiSpace.s),
-                      child: FilledButton.icon(
-                        key: const Key('continue-video'),
-                        onPressed: _busy ? null : widget.onPhotosDone,
-                        icon: const Icon(Icons.videocam_rounded),
-                        label: const Text(Strings.continueToVideo),
-                      ),
-                    ),
-                  _Chips(controller: _c),
-                  Padding(
-                    padding: const EdgeInsets.only(top: RodiSpace.s),
-                    child: Wrap(
-                      alignment: WrapAlignment.center,
-                      spacing: RodiSpace.s,
-                      children: [
-                        // On the laptop build the shutter already opens a file, so this one is phone-only.
-                        if (_c.picker != null &&
-                            capture is! FileCaptureService &&
-                            active != null &&
-                            !full)
-                          OutlinedButton.icon(
-                            key: const Key('from-gallery'),
-                            onPressed: _busy
-                                ? null
-                                : () => _shoot(gallery: true),
-                            icon: const Icon(Icons.photo_library_rounded),
-                            label: const Text(Strings.fromGallery),
-                            style: OutlinedButton.styleFrom(
-                              minimumSize: const Size(48, 48),
-                            ),
-                          ),
-                        // Testing one tyre (or a tyre is not accessible): go on without the other photos.
-                        if (!complete)
-                          TextButton.icon(
-                            key: const Key('skip-photos'),
-                            onPressed: _busy ? null : widget.onPhotosDone,
-                            icon: const Icon(Icons.skip_next_rounded),
-                            label: const Text(Strings.skipPhotos),
-                            style: TextButton.styleFrom(
-                              foregroundColor: RodiColors.white,
-                              minimumSize: const Size(48, 48),
-                            ),
-                          ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(height: RodiSpace.s),
-                  _Controls(
-                    busy: _busy,
-                    onShutter: active == null || full ? null : () => _shoot(),
-                    shutterHint: full ? Strings.slotFull : null,
-                    onContinue: complete && chosen == null
-                        ? widget.onPhotosDone
-                        : null,
-                    onAddAnother: lastSlot != null && _c.canAddAnother(lastSlot)
-                        ? () => _shoot(slot: lastSlot)
-                        : null,
-                    addAnotherCount: lastSlot == null
-                        ? 0
-                        : _c.shotsFor(lastSlot),
-                    addAnotherMax: lastSlot?.maxShots ?? 0,
-                    onRedo: lastSlot == null ? null : _redo,
-                  ),
-                ],
-              ),
+                ),
+                _Tray(
+                  slot: cur,
+                  shots: shots,
+                  paths: item?.paths ?? const [],
+                  failed: [
+                    for (final slot in _c.plan.slots)
+                      for (final i in _c.queue.items)
+                        if (!i.isVideo &&
+                            i.slotId == slot.id &&
+                            i.state == UploadState.failed)
+                          (slot, i),
+                  ],
+                  onRetry: (i) => _c.queue.retry(i.id),
+                  busy: _busy,
+                  canShoot: !full,
+                  onShutter: () => _shoot(),
+                  onGallery:
+                      _c.picker != null &&
+                          capture is! FileCaptureService &&
+                          !full
+                      ? () => _shoot(gallery: true)
+                      : null,
+                  showGallery:
+                      _c.picker != null && capture is! FileCaptureService,
+                  onRedo: lastSlotId == null ? null : _redo,
+                  nextEnabled: enough,
+                  nextGoesToVideo: next == null,
+                  nextCaption: enough
+                      ? _nextCaption(next)
+                      : Strings.camNextNeedPhoto,
+                  onNext: () => _onNext(next),
+                ),
+              ],
             ),
           ],
         );
@@ -489,6 +432,300 @@ class _PhotoStageState extends State<PhotoStage>
     );
   }
 }
+
+/// Bottom tray: failed uploads (with retry), thumbnails of the current step, then gallery · shutter · Siguiente.
+class _Tray extends StatelessWidget {
+  const _Tray({
+    required this.slot,
+    required this.shots,
+    required this.paths,
+    required this.failed,
+    required this.onRetry,
+    required this.busy,
+    required this.canShoot,
+    required this.onShutter,
+    required this.onGallery,
+    required this.showGallery,
+    required this.onRedo,
+    required this.nextEnabled,
+    required this.nextGoesToVideo,
+    required this.nextCaption,
+    required this.onNext,
+  });
+
+  final ShotSlot slot;
+  final int shots;
+  final List<String> paths;
+  final List<(ShotSlot, QueueItem)> failed;
+  final void Function(QueueItem item) onRetry;
+  final bool busy;
+  final bool canShoot;
+  final VoidCallback onShutter;
+  final VoidCallback? onGallery;
+  final bool showGallery;
+  final VoidCallback? onRedo;
+  final bool nextEnabled;
+  final bool nextGoesToVideo;
+  final String nextCaption;
+  final VoidCallback onNext;
+
+  @override
+  Widget build(BuildContext context) {
+    final text = Theme.of(context).textTheme;
+    final hint = shots == 0
+        ? Strings.camTrayEmpty
+        : (shots >= slot.maxShots
+              ? Strings.slotFull
+              : Strings.camTrayMore(shots));
+    return ColoredBox(
+      color: RodiColors.ink,
+      child: SafeArea(
+        top: false,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(
+            RodiSpace.l,
+            RodiSpace.m,
+            RodiSpace.l,
+            RodiSpace.xl,
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              AnimatedSize(
+                duration: RodiMotion.of(context, RodiMotion.base),
+                curve: RodiMotion.curve,
+                alignment: Alignment.topCenter,
+                child: failed.isEmpty
+                    ? const SizedBox(width: double.infinity)
+                    : Padding(
+                        padding: const EdgeInsets.only(bottom: RodiSpace.m),
+                        child: SizedBox(
+                          height: 44,
+                          width: double.infinity,
+                          child: ListView(
+                            scrollDirection: Axis.horizontal,
+                            children: [
+                              for (final (s, i) in failed)
+                                Padding(
+                                  padding: const EdgeInsets.only(
+                                    right: RodiSpace.s,
+                                  ),
+                                  child: UploadBadge(
+                                    label:
+                                        '${_shortPosition(s.position)} · ${kindName(s.kind)}',
+                                    item: i,
+                                    shots: i.shotCount,
+                                    onRetry: () => onRetry(i),
+                                  ),
+                                ),
+                            ],
+                          ),
+                        ),
+                      ),
+              ),
+              SizedBox(
+                height: 52,
+                child: Row(
+                  children: [
+                    for (var i = 0; i < shots; i++) ...[
+                      _Thumb(
+                        key: ValueKey('${slot.id}-$i'),
+                        path: i < paths.length ? paths[i] : null,
+                      ),
+                      const SizedBox(width: RodiSpace.s),
+                    ],
+                    if (shots < slot.maxShots) ...[
+                      const _EmptyThumb(),
+                      const SizedBox(width: RodiSpace.s),
+                    ],
+                    Expanded(
+                      child: FadeSwap(
+                        value: hint,
+                        slide: const Offset(0, 0.2),
+                        child: Text(
+                          hint,
+                          maxLines: 3,
+                          overflow: TextOverflow.ellipsis,
+                          style: text.bodySmall?.copyWith(
+                            color: RodiColors.steel,
+                          ),
+                        ),
+                      ),
+                    ),
+                    Tooltip(
+                      message: Strings.redoLast,
+                      child: TextButton(
+                        key: const Key('redo'),
+                        onPressed: busy ? null : onRedo,
+                        style: TextButton.styleFrom(
+                          foregroundColor: RodiColors.white,
+                          disabledForegroundColor: RodiColors.steel.withValues(
+                            alpha: 0.5,
+                          ),
+                          minimumSize: const Size.square(48),
+                          padding: EdgeInsets.zero,
+                          shape: const CircleBorder(),
+                        ),
+                        child: const Icon(Icons.undo_rounded, size: 22),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: RodiSpace.m),
+              Row(
+                children: [
+                  Expanded(
+                    child: Align(
+                      alignment: Alignment.centerLeft,
+                      child: showGallery
+                          ? CameraSquareButton(
+                              key: const Key('from-gallery'),
+                              icon: Icons.photo_library_rounded,
+                              tooltip: Strings.fromGallery,
+                              onPressed: busy ? null : onGallery,
+                            )
+                          : const SizedBox(width: 48, height: 48),
+                    ),
+                  ),
+                  CameraShutter(
+                    key: const Key('shutter'),
+                    busy: busy,
+                    tooltip: canShoot ? Strings.shutter : Strings.slotFull,
+                    onPressed: canShoot ? onShutter : null,
+                  ),
+                  Expanded(
+                    child: Align(
+                      alignment: Alignment.centerRight,
+                      child: CameraNextButton(
+                        key: Key(
+                          nextGoesToVideo ? 'continue-video' : 'next-step',
+                        ),
+                        enabled: nextEnabled && !busy,
+                        caption: nextCaption,
+                        label: Strings.camNext,
+                        onPressed: onNext,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+const double _thumbSize = 52;
+
+/// A taken photo of the step: the real thumbnail when the file is there, a dark tile otherwise. Pops in.
+class _Thumb extends StatelessWidget {
+  const _Thumb({super.key, required this.path});
+
+  final String? path;
+
+  @override
+  Widget build(BuildContext context) {
+    final placeholder = DecoratedBox(
+      decoration: const BoxDecoration(
+        gradient: RadialGradient(
+          center: Alignment(0.4, 0.4),
+          colors: [RodiColors.steel, RodiColors.ink],
+        ),
+      ),
+      child: const Icon(Icons.check_rounded, size: 22, color: RodiColors.white),
+    );
+    final path = this.path;
+    return TweenAnimationBuilder<double>(
+      tween: Tween(begin: 0.6, end: 1),
+      duration: RodiMotion.of(context, RodiMotion.base),
+      curve: Curves.easeOutBack,
+      builder: (context, v, child) => Transform.scale(scale: v, child: child),
+      child: Semantics(
+        image: true,
+        label: Strings.shotsOfSlot(1),
+        child: Container(
+          width: _thumbSize,
+          height: _thumbSize,
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(RodiRadius.s),
+            border: Border.all(color: RodiColors.white, width: 2),
+          ),
+          clipBehavior: Clip.antiAlias,
+          child: path == null
+              ? placeholder
+              : Image.file(
+                  File(path),
+                  fit: BoxFit.cover,
+                  cacheWidth: 156,
+                  gaplessPlayback: true,
+                  excludeFromSemantics: true,
+                  errorBuilder: (_, _, _) => placeholder,
+                ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Dashed empty box: room for one more photo of the step.
+class _EmptyThumb extends StatelessWidget {
+  const _EmptyThumb();
+
+  @override
+  Widget build(BuildContext context) {
+    return ExcludeSemantics(
+      child: CustomPaint(
+        size: const Size.square(_thumbSize),
+        painter: _DashedBoxPainter(
+          color: RodiColors.steel.withValues(alpha: 0.7),
+          radius: RodiRadius.s,
+        ),
+      ),
+    );
+  }
+}
+
+class _DashedBoxPainter extends CustomPainter {
+  _DashedBoxPainter({required this.color, required this.radius});
+
+  final Color color;
+  final double radius;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final path = Path()
+      ..addRRect(
+        RRect.fromRectAndRadius(
+          (Offset.zero & size).deflate(1),
+          Radius.circular(radius),
+        ),
+      );
+    final paint = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 2
+      ..color = color;
+    for (final metric in path.computeMetrics()) {
+      for (var d = 0.0; d < metric.length; d += 10) {
+        canvas.drawPath(metric.extractPath(d, d + 5), paint);
+      }
+    }
+  }
+
+  @override
+  bool shouldRepaint(_DashedBoxPainter old) =>
+      old.color != color || old.radius != radius;
+}
+
+String _shortPosition(TyrePosition position) => switch (position) {
+  TyrePosition.fl => Strings.posFlShort,
+  TyrePosition.fr => Strings.posFrShort,
+  TyrePosition.rl => Strings.posRlShort,
+  TyrePosition.rr => Strings.posRrShort,
+  _ => positionName(position),
+};
 
 /// Advisory quality warning: the photo, what is wrong in one line, how to fix it, and the choice.
 class _QualitySheet extends StatelessWidget {
@@ -581,322 +818,4 @@ class _QualitySheet extends StatelessWidget {
     color: RodiColors.graphite,
     child: Icon(icon, color: RodiColors.steel, size: 36),
   );
-}
-
-class _Controls extends StatelessWidget {
-  const _Controls({
-    required this.busy,
-    required this.onShutter,
-    required this.onContinue,
-    required this.onAddAnother,
-    required this.addAnotherCount,
-    required this.addAnotherMax,
-    required this.onRedo,
-    this.shutterHint,
-  });
-
-  final bool busy;
-  final VoidCallback? onShutter;
-  final VoidCallback? onContinue;
-  final VoidCallback? onAddAnother;
-  final int addAnotherCount;
-  final int addAnotherMax;
-  final VoidCallback? onRedo;
-  final String? shutterHint;
-
-  @override
-  Widget build(BuildContext context) {
-    final text = Theme.of(context).textTheme;
-    return Container(
-      padding: const EdgeInsets.fromLTRB(
-        RodiSpace.m,
-        RodiSpace.l,
-        RodiSpace.m,
-        RodiSpace.xl,
-      ),
-      decoration: BoxDecoration(
-        gradient: LinearGradient(
-          begin: Alignment.topCenter,
-          end: Alignment.bottomCenter,
-          colors: [
-            RodiColors.ink.withValues(alpha: 0),
-            RodiColors.ink.withValues(alpha: 0.85),
-          ],
-        ),
-      ),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.center,
-        children: [
-          Expanded(
-            child: _SideAction(
-              buttonKey: const Key('redo'),
-              icon: Icons.undo_rounded,
-              label: Strings.redo,
-              onPressed: busy ? null : onRedo,
-            ),
-          ),
-          AnimatedSwitcher(
-            duration: RodiMotion.of(context, RodiMotion.base),
-            transitionBuilder: (child, a) =>
-                ScaleTransition(scale: a, child: child),
-            child: onContinue != null
-                ? FilledButton.icon(
-                    key: const Key('continue-video'),
-                    onPressed: onContinue,
-                    style: FilledButton.styleFrom(
-                      minimumSize: const Size(168, 72),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(RodiRadius.l),
-                      ),
-                    ),
-                    icon: const Icon(Icons.videocam_rounded),
-                    label: Text(
-                      Strings.continueToVideo,
-                      style: text.labelLarge?.copyWith(color: RodiColors.ink),
-                    ),
-                  )
-                : _Shutter(busy: busy, onPressed: onShutter, hint: shutterHint),
-          ),
-          Expanded(
-            child: _SideAction(
-              buttonKey: const Key('add-another'),
-              icon: Icons.add_a_photo_rounded,
-              label: addAnotherMax == 0
-                  ? Strings.addAnother
-                  : '${Strings.addAnother} ($addAnotherCount/$addAnotherMax)',
-              onPressed: busy ? null : onAddAnother,
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-/// Icon over a short label; a TextButton so tests and accessibility see one button.
-class _SideAction extends StatelessWidget {
-  const _SideAction({
-    required this.buttonKey,
-    required this.icon,
-    required this.label,
-    required this.onPressed,
-  });
-
-  final Key buttonKey;
-  final IconData icon;
-  final String label;
-  final VoidCallback? onPressed;
-
-  @override
-  Widget build(BuildContext context) {
-    final enabled = onPressed != null;
-    final color = enabled
-        ? RodiColors.white
-        : RodiColors.steel.withValues(alpha: 0.6);
-    return TextButton(
-      key: buttonKey,
-      onPressed: onPressed,
-      style: TextButton.styleFrom(
-        foregroundColor: RodiColors.white,
-        padding: const EdgeInsets.symmetric(vertical: RodiSpace.s),
-      ),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          AnimatedContainer(
-            duration: RodiMotion.of(context, RodiMotion.fast),
-            width: 44,
-            height: 44,
-            decoration: BoxDecoration(
-              shape: BoxShape.circle,
-              color: RodiColors.graphite.withValues(alpha: enabled ? 0.9 : 0.5),
-            ),
-            child: Icon(icon, size: 22, color: color),
-          ),
-          const SizedBox(height: RodiSpace.xs),
-          Text(
-            label,
-            textAlign: TextAlign.center,
-            maxLines: 2,
-            style: Theme.of(
-              context,
-            ).textTheme.labelMedium?.copyWith(color: color, letterSpacing: 0.2),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-/// Round shutter: white disc in a yellow ring; shrinks while pressed, spinner while busy.
-class _Shutter extends StatefulWidget {
-  const _Shutter({required this.busy, required this.onPressed, this.hint});
-
-  final bool busy;
-  final VoidCallback? onPressed;
-  final String? hint;
-
-  @override
-  State<_Shutter> createState() => _ShutterState();
-}
-
-class _ShutterState extends State<_Shutter> {
-  bool _down = false;
-
-  @override
-  Widget build(BuildContext context) {
-    final enabled = widget.onPressed != null && !widget.busy;
-    final button = SizedBox.square(
-      dimension: 84,
-      child: Tooltip(
-        message: widget.hint ?? Strings.shutter,
-        child: FilledButton(
-          key: const Key('shutter'),
-          onPressed: widget.busy ? null : widget.onPressed,
-          onHover: null,
-          style: FilledButton.styleFrom(
-            shape: const CircleBorder(
-              side: BorderSide(color: RodiColors.yellow, width: 5),
-            ),
-            padding: EdgeInsets.zero,
-            minimumSize: const Size.square(84),
-            backgroundColor: RodiColors.yellow.withValues(alpha: 0.15),
-            disabledBackgroundColor: RodiColors.graphite.withValues(alpha: 0.6),
-          ),
-          child: AnimatedScale(
-            scale: _down ? 0.82 : 1,
-            duration: RodiMotion.of(context, RodiMotion.fast),
-            curve: RodiMotion.curve,
-            child: Container(
-              width: 62,
-              height: 62,
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                color: enabled ? RodiColors.white : RodiColors.steel,
-              ),
-              child: widget.busy
-                  ? const Padding(
-                      padding: EdgeInsets.all(18),
-                      child: CircularProgressIndicator(
-                        strokeWidth: 3,
-                        color: RodiColors.ink,
-                      ),
-                    )
-                  : const Icon(
-                      Icons.camera_alt_rounded,
-                      size: 28,
-                      color: RodiColors.ink,
-                    ),
-            ),
-          ),
-        ),
-      ),
-    );
-    return Listener(
-      onPointerDown: enabled ? (_) => setState(() => _down = true) : null,
-      onPointerUp: (_) => setState(() => _down = false),
-      onPointerCancel: (_) => setState(() => _down = false),
-      child: button,
-    );
-  }
-}
-
-String _shortPosition(TyrePosition position) => switch (position) {
-  TyrePosition.fl => Strings.posFlShort,
-  TyrePosition.fr => Strings.posFrShort,
-  TyrePosition.rl => Strings.posRlShort,
-  TyrePosition.rr => Strings.posRrShort,
-  _ => positionName(position),
-};
-
-/// One chip per slot that already has a photo, in plan order, with its upload status.
-class _Chips extends StatelessWidget {
-  const _Chips({required this.controller});
-
-  final InspectionController controller;
-
-  @override
-  Widget build(BuildContext context) {
-    final queue = controller.queue;
-    final chips = <Widget>[];
-    for (final slot in controller.plan.slots) {
-      final QueueItem? item = queue.items
-          .where((i) => !i.isVideo && i.slotId == slot.id)
-          .firstOrNull;
-      if (item == null) continue;
-      chips.add(
-        Padding(
-          padding: const EdgeInsets.only(right: RodiSpace.s),
-          child: UploadBadge(
-            label: '${_shortPosition(slot.position)} · ${kindName(slot.kind)}',
-            item: item,
-            shots: item.shotCount,
-            onRetry: () => queue.retry(item.id),
-          ),
-        ),
-      );
-    }
-    return AnimatedSize(
-      duration: RodiMotion.of(context, RodiMotion.base),
-      curve: RodiMotion.curve,
-      child: chips.isEmpty
-          ? const SizedBox(width: double.infinity)
-          : SizedBox(
-              height: 44,
-              child: ListView(
-                scrollDirection: Axis.horizontal,
-                padding: const EdgeInsets.symmetric(horizontal: RodiSpace.m),
-                children: chips,
-              ),
-            ),
-    );
-  }
-}
-
-/// Rounded hint/confirmation pill over the camera.
-class _Pill extends StatelessWidget {
-  const _Pill({
-    super.key,
-    required this.icon,
-    required this.text,
-    this.iconColor = RodiColors.yellow,
-    this.strong = false,
-  });
-
-  final IconData icon;
-  final String text;
-  final Color iconColor;
-  final bool strong;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      margin: const EdgeInsets.symmetric(horizontal: RodiSpace.xl),
-      padding: const EdgeInsets.symmetric(
-        horizontal: RodiSpace.l,
-        vertical: RodiSpace.s + 2,
-      ),
-      decoration: BoxDecoration(
-        color: (strong ? RodiColors.white : RodiColors.ink).withValues(
-          alpha: strong ? 0.96 : 0.75,
-        ),
-        borderRadius: BorderRadius.circular(999),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(icon, size: 20, color: iconColor),
-          const SizedBox(width: RodiSpace.s),
-          Flexible(
-            child: Text(
-              text,
-              style: Theme.of(context).textTheme.titleSmall?.copyWith(
-                color: strong ? RodiColors.ink : RodiColors.white,
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
 }

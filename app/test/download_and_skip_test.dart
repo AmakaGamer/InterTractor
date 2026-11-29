@@ -9,6 +9,7 @@ import 'package:rodi_vision/src/screens/report_screen.dart';
 import 'package:rodi_vision/src/state/inspection_controller.dart';
 import 'package:rodi_vision/src/state/upload_queue.dart';
 
+import 'fakes/capture_helpers.dart';
 import 'fakes/fake_capture_service.dart';
 import 'fakes/fake_queue_store.dart';
 import 'fakes/fake_rodi_api.dart';
@@ -165,12 +166,12 @@ void main() {
       final c = await pump(t, onFinished: () {});
       expect(find.byKey(const Key('skip-photos')), findsOneWidget);
       for (var i = 0; i < 7; i++) {
-        await t.tap(find.byKey(const Key('shutter')));
-        await t.pump();
-        await t.pump(const Duration(milliseconds: 50));
+        await shootAndNext(t);
       }
       // One photo left: still skippable.
       expect(find.byKey(const Key('skip-photos')), findsOneWidget);
+      await tapShutter(t);
+      expect(find.byKey(const Key('skip-photos')), findsNothing);
       await dispose(t, c);
     });
   });

@@ -7,6 +7,7 @@ import 'package:rodi_vision/src/screens/capture_screen.dart';
 import 'package:rodi_vision/src/state/inspection_controller.dart';
 import 'package:rodi_vision/src/state/upload_queue.dart';
 
+import 'fakes/capture_helpers.dart';
 import 'fakes/fake_capture_service.dart';
 import 'fakes/fake_queue_store.dart';
 import 'fakes/fake_rodi_api.dart';
@@ -68,49 +69,41 @@ void main() {
     controller.dispose();
   }
 
-  Future<void> tapShutter(WidgetTester tester) async {
-    await tester.tap(find.byKey(const Key('shutter')));
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 50));
-  }
-
   VoidCallback? onPressed(WidgetTester tester, String key) =>
       tester.widget<ButtonStyleButton>(find.byKey(Key(key))).onPressed;
 
   testWidgets(
-    'shows slot label, counter and progress; each shot auto-advances',
+    'shows position, kind chip and photos left; a shot stays on the step',
     (tester) async {
       await pumpScreen(tester);
-      expect(find.text('Delantera izquierda · Flanco'), findsOneWidget);
-      expect(find.text('Quedan 8 fotos'), findsOneWidget);
+      expect(find.text('Delantera izquierda'), findsOneWidget);
+      expect(find.text('Flanco'), findsOneWidget);
+      expect(find.textContaining('Quedan 8 fotos'), findsOneWidget);
 
       await tapShutter(tester);
-      expect(
-        find.text('Delantera izquierda · Banda de rodadura'),
-        findsOneWidget,
-      );
-      expect(find.text('Quedan 7 fotos'), findsOneWidget);
-      expect(find.byType(LinearProgressIndicator), findsOneWidget);
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(find.text('Delantera izquierda'), findsOneWidget);
+      expect(find.text('Flanco'), findsOneWidget);
+      expect(find.textContaining('Quedan 7 fotos'), findsOneWidget);
+      expect(find.byType(LinearProgressIndicator), findsNothing);
       expect(capture.photosTaken, 1);
       await settleQueue(tester);
     },
   );
 
   testWidgets(
-    '8 shots reach the video screen automatically; recording queues the walk-around',
+    '8 photos + Siguiente reach the video screen; recording queues the walk-around',
     (tester) async {
       await pumpScreen(tester);
-      for (var i = 0; i < 8; i++) {
-        await tapShutter(tester);
-      }
+      await takeAllPhotos(tester);
       expect(find.byKey(const Key('record-toggle')), findsOneWidget);
       expect(find.byKey(const Key('shutter')), findsNothing);
-      expect(find.text('Empezar a grabar'), findsOneWidget);
+      expect(find.byTooltip('Empezar a grabar'), findsOneWidget);
 
       await tester.tap(find.byKey(const Key('record-toggle')));
       await tester.pump();
       expect(capture.recording, isTrue);
-      expect(find.text('Parar'), findsOneWidget);
+      expect(find.byTooltip('Parar'), findsOneWidget);
       await tester.pump(const Duration(seconds: 3));
       expect(find.text('00:03'), findsOneWidget);
 
@@ -126,9 +119,7 @@ void main() {
 
   testWidgets('video auto-stops at 90 s and tells the user', (tester) async {
     await pumpScreen(tester);
-    for (var i = 0; i < 8; i++) {
-      await tapShutter(tester);
-    }
+    await takeAllPhotos(tester);
     await tester.tap(find.byKey(const Key('record-toggle')));
     await tester.pump();
     await tester.pump(const Duration(seconds: 89));
@@ -145,25 +136,19 @@ void main() {
   });
 
   testWidgets(
-    '"Añadir otra" works up to 3 photos of the slot, then is disabled; all are sent in one request',
+    'the shutter adds up to 3 photos to the step, then is disabled; all go in one request',
     (tester) async {
       await pumpScreen(tester);
-      expect(
-        onPressed(tester, 'add-another'),
-        isNull,
-        reason: 'nothing shot yet',
-      );
+      expect(find.text('Pulsa el disparador'), findsOneWidget);
       await tapShutter(tester);
-      expect(onPressed(tester, 'add-another'), isNotNull);
-      expect(find.textContaining('(1/3)'), findsOneWidget);
-
-      await tester.tap(find.byKey(const Key('add-another')));
-      await tester.pump(const Duration(milliseconds: 50));
-      await tester.tap(find.byKey(const Key('add-another')));
-      await tester.pump(const Duration(milliseconds: 50));
-      expect(find.textContaining('(3/3)'), findsOneWidget);
-      expect(onPressed(tester, 'add-another'), isNull);
+      expect(find.text('1 foto. Otra con el disparador'), findsOneWidget);
+      await tapShutter(tester);
+      await tapShutter(tester);
+      expect(find.text('Máximo 3 fotos en este paso'), findsWidgets);
       expect(controller.shotsFor(controller.plan.slots.first), 3);
+
+      await tapShutter(tester); // full: ignored
+      expect(capture.photosTaken, 3);
 
       await tester.pump(const Duration(seconds: 1));
       expect(api.uploads.last.imageCount, 3);
@@ -171,16 +156,17 @@ void main() {
     },
   );
 
-  testWidgets('"Repetir" undoes the last photo and reopens the slot', (
+  testWidgets('"Repetir" undoes the last photo and reopens the step', (
     tester,
   ) async {
     await pumpScreen(tester);
     await tapShutter(tester);
-    expect(find.text('Quedan 7 fotos'), findsOneWidget);
+    expect(find.textContaining('Quedan 7 fotos'), findsOneWidget);
     await tester.tap(find.byKey(const Key('redo')));
     await tester.pump(const Duration(milliseconds: 50));
-    expect(find.text('Quedan 8 fotos'), findsOneWidget);
-    expect(find.text('Delantera izquierda · Flanco'), findsOneWidget);
+    expect(find.textContaining('Quedan 8 fotos'), findsOneWidget);
+    expect(find.text('Delantera izquierda'), findsOneWidget);
+    expect(find.text('Flanco'), findsOneWidget);
     expect(onPressed(tester, 'redo'), isNull);
     await settleQueue(tester);
   });
@@ -203,7 +189,6 @@ void main() {
     await tester.tap(find.textContaining('Reintentar'));
     await tester.pump(const Duration(seconds: 1));
     expect(find.textContaining('Reintentar'), findsNothing);
-    expect(find.textContaining('Listo'), findsOneWidget);
     await settleQueue(tester);
   });
 
@@ -266,11 +251,9 @@ void main() {
       await tester.tap(find.text('Continuar inspección'));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 100));
-      expect(find.text('Quedan 5 fotos'), findsOneWidget);
-      expect(
-        find.text('Delantera derecha · Banda de rodadura'),
-        findsOneWidget,
-      );
+      expect(find.textContaining('Quedan 5 fotos'), findsOneWidget);
+      expect(find.text('Delantera derecha'), findsOneWidget);
+      expect(find.text('Banda de rodadura'), findsOneWidget);
       await tester.pumpWidget(const SizedBox());
       await tester.pump(const Duration(seconds: 2));
     },

@@ -135,7 +135,11 @@ void main() {
       var taps = 0;
       await t.pumpWidget(
         _wrap(
-          TyreCard(tyre: _tyre(_slideJson()), onEnterTyreCode: () => taps++),
+          TyreCard(
+            tyre: _tyre(_slideJson()),
+            initiallyExpanded: true,
+            onEnterTyreCode: () => taps++,
+          ),
         ),
       );
       expect(find.byKey(const Key('tyreCodeText')), findsOneWidget);
@@ -153,7 +157,11 @@ void main() {
       var taps = 0;
       await t.pumpWidget(
         _wrap(
-          TyreCard(tyre: _tyre(_dotOnlyJson()), onEnterTyreCode: () => taps++),
+          TyreCard(
+            tyre: _tyre(_dotOnlyJson()),
+            initiallyExpanded: true,
+            onEnterTyreCode: () => taps++,
+          ),
         ),
       );
       expect(find.byKey(const Key('tyreCodeText')), findsNothing);
@@ -170,7 +178,12 @@ void main() {
 
     testWidgets('low-confidence field shows Comprobar', (t) async {
       await t.pumpWidget(
-        _wrap(TyreCard(tyre: _tyre(_slideJson(fc: {'load_index': 0.3})))),
+        _wrap(
+          TyreCard(
+            tyre: _tyre(_slideJson(fc: {'load_index': 0.3})),
+            initiallyExpanded: true,
+          ),
+        ),
       );
       expect(find.text(Strings.fieldCheck), findsOneWidget);
     });
@@ -180,7 +193,12 @@ void main() {
       t.view.devicePixelRatio = 3;
       addTearDown(t.view.reset);
       await t.pumpWidget(
-        _wrap(TyreCard(tyre: _tyre(_slideJson(fc: {'load_index': 0.3})))),
+        _wrap(
+          TyreCard(
+            tyre: _tyre(_slideJson(fc: {'load_index': 0.3})),
+            initiallyExpanded: true,
+          ),
+        ),
       );
       expect(t.takeException(), isNull);
     });

@@ -121,26 +121,37 @@ void paintSignatureStrokes(
   }
 }
 
-/// A white drawing area for the customer's finger. Clearing is done by the owner through
+/// A drawing area for the customer's finger. Clearing is done by the owner through
 /// [SignatureController.clear] (the signature screen shows the "Borrar" button).
+///
+/// With [chrome] false the pad draws nothing but the ink (no white box, no border): the owner paints the paper
+/// (dashed frame, baseline) behind it. The exported PNG is the same either way.
 class SignaturePad extends StatelessWidget {
-  const SignaturePad({super.key, required this.controller, this.height = 220});
+  const SignaturePad({
+    super.key,
+    required this.controller,
+    this.height = 220,
+    this.chrome = true,
+  });
 
   final SignatureController controller;
   final double height;
+  final bool chrome;
 
   @override
   Widget build(BuildContext context) {
     final border = Theme.of(context).colorScheme.outline;
     return Container(
       height: height,
-      decoration: BoxDecoration(
-        color: Colors.white,
-        border: Border.all(color: border, width: 1.5),
-        borderRadius: BorderRadius.circular(8),
-      ),
+      decoration: chrome
+          ? BoxDecoration(
+              color: Colors.white,
+              border: Border.all(color: border, width: 1.5),
+              borderRadius: BorderRadius.circular(8),
+            )
+          : null,
       child: ClipRRect(
-        borderRadius: BorderRadius.circular(6),
+        borderRadius: BorderRadius.circular(chrome ? 6 : 0),
         child: LayoutBuilder(
           builder: (context, constraints) {
             controller.attachSize(constraints.biggest);

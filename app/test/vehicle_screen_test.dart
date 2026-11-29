@@ -6,6 +6,7 @@ import 'package:rodi_vision/src/models/models.dart';
 import 'package:rodi_vision/src/screens/vehicle_screen.dart';
 import 'package:rodi_vision/src/state/inspection_controller.dart';
 import 'package:rodi_vision/src/state/upload_queue.dart';
+import 'package:rodi_vision/src/widgets/tyre_loader.dart';
 
 import 'fakes/fake_capture_service.dart';
 import 'fakes/fake_queue_store.dart';
@@ -23,8 +24,10 @@ void main() {
       ),
     );
 
-    expect(find.text('Saltar datos'), findsOneWidget);
-    await tester.tap(find.byType(FilledButton));
+    expect(find.text('¿Qué coche entra?'), findsOneWidget);
+    expect(find.text('Saltar'), findsOneWidget);
+    expect(find.text('Empezar inspección'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('vehicleSkip')));
     await tester.pumpAndSettle();
 
     expect(api.calls, ['createInspection']);
@@ -45,6 +48,9 @@ void main() {
 
       await tester.enterText(find.byType(TextField).first, '1234abc');
       await tester.pump();
+      // The plate is an EU plate: what is typed shows in capitals.
+      expect(find.text('1234ABC'), findsOneWidget);
+      expect(find.text('E'), findsOneWidget);
       expect(find.text('Empezar inspección'), findsOneWidget);
 
       await tester.tap(find.byType(FilledButton));
@@ -105,6 +111,51 @@ void main() {
     expect(find.text('Algo ha fallado. Inténtalo de nuevo.'), findsOneWidget);
   });
 
+  testWidgets('Saltar ignores what was typed and sends no vehicle', (
+    tester,
+  ) async {
+    final api = FakeRodiApi();
+    await tester.pumpWidget(
+      MaterialApp(
+        home: VehicleScreen(api: api, onStarted: (_) {}),
+      ),
+    );
+    await tester.enterText(find.byType(TextField).first, '9999zzz');
+    await tester.pump();
+    await tester.tap(find.byKey(const Key('vehicleSkip')));
+    await tester.pumpAndSettle();
+    expect(api.calls, ['createInspection']);
+    expect(api.inspection.vehicle.isEmpty, isTrue);
+  });
+
+  testWidgets('while creating, both actions are disabled and the wheel shows', (
+    tester,
+  ) async {
+    final api = FakeRodiApi(latency: const Duration(milliseconds: 50));
+    await tester.pumpWidget(
+      MaterialApp(
+        home: VehicleScreen(api: api, onStarted: (_) {}),
+      ),
+    );
+    await tester.tap(find.byKey(const Key('vehicleStart')));
+    await tester.pump();
+    expect(find.byType(TyreLoader), findsOneWidget);
+    expect(
+      tester
+          .widget<ButtonStyleButton>(find.byKey(const Key('vehicleSkip')))
+          .onPressed,
+      isNull,
+    );
+    expect(
+      tester
+          .widget<ButtonStyleButton>(find.byKey(const Key('vehicleStart')))
+          .onPressed,
+      isNull,
+    );
+    await tester.pumpAndSettle();
+    expect(find.byType(TyreLoader), findsNothing);
+  });
+
   testWidgets(
     'app flow: Continuar opens the vehicle screen and then the capture screen',
     (tester) async {
@@ -125,7 +176,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Vehículo'), findsOneWidget);
 
-      await tester.tap(find.byType(FilledButton));
+      await tester.tap(find.byKey(const Key('vehicleSkip')));
       await tester.pumpAndSettle();
       expect(find.byKey(const Key('shutter')), findsOneWidget);
       await tester.pumpWidget(const SizedBox());

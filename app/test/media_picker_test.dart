@@ -8,6 +8,7 @@ import 'package:rodi_vision/src/screens/capture_screen.dart';
 import 'package:rodi_vision/src/state/inspection_controller.dart';
 import 'package:rodi_vision/src/state/upload_queue.dart';
 
+import 'fakes/capture_helpers.dart';
 import 'fakes/fake_capture_service.dart';
 import 'fakes/fake_queue_store.dart';
 import 'fakes/fake_rodi_api.dart';
@@ -141,12 +142,12 @@ void main() {
     testWidgets('phone: Galería queues a picked photo for the slot', (t) async {
       final picker = FakeMediaPicker(photo: _jpeg);
       final c = await pump(t, capture: FakeCaptureService(), picker: picker);
-      expect(find.text('Quedan 8 fotos'), findsOneWidget);
+      expect(find.textContaining('Quedan 8 fotos'), findsOneWidget);
       await t.tap(find.byKey(const Key('from-gallery')));
       await t.pump();
       await t.pump(const Duration(milliseconds: 50));
       expect(picker.photoPicks, 1);
-      expect(find.text('Quedan 7 fotos'), findsOneWidget);
+      expect(find.textContaining('Quedan 7 fotos'), findsOneWidget);
       await dispose(t, c);
     });
 
@@ -171,7 +172,7 @@ void main() {
         await t.pump();
         await t.pump(const Duration(milliseconds: 50));
         expect(picker.photoPicks, 1);
-        expect(find.text('Quedan 7 fotos'), findsOneWidget);
+        expect(find.textContaining('Quedan 7 fotos'), findsOneWidget);
         await dispose(t, c);
       },
     );
@@ -187,7 +188,7 @@ void main() {
       await t.pump();
       await t.pump(const Duration(milliseconds: 50));
       expect(find.byType(SnackBar), findsNothing);
-      expect(find.text('Quedan 8 fotos'), findsOneWidget);
+      expect(find.textContaining('Quedan 8 fotos'), findsOneWidget);
       await dispose(t, c);
     });
 
@@ -202,11 +203,7 @@ void main() {
         picker: picker,
         onFinished: () => finished++,
       );
-      for (var i = 0; i < 8; i++) {
-        await t.tap(find.byKey(const Key('shutter')));
-        await t.pump();
-        await t.pump(const Duration(milliseconds: 50));
-      }
+      await takeAllPhotos(t);
       expect(find.byKey(const Key('record-toggle')), findsOneWidget);
       await t.ensureVisible(find.byKey(const Key('pick-video')));
       await t.tap(find.byKey(const Key('pick-video')));

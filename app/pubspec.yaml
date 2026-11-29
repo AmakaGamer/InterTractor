@@ -95,6 +95,10 @@ flutter:
   # For details regarding fonts from package dependencies,
   # see https://flutter.dev/to/font-from-package
 
+  # RODI logo: used with RODI's permission for the HackEPS 2026 demo only.
+  assets:
+    - assets/images/rodi_logo.png
+
   # Archivo (SIL OFL 1.1, assets/fonts/OFL.txt): brand type, bundled so the app needs no network for fonts (D-034).
   fonts:
     - family: Archivo
