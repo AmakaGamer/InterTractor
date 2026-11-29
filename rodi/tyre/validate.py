@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import re
 from collections import Counter
-from collections.abc import Hashable, Iterable, Sequence
+from collections.abc import Callable, Hashable, Iterable, Sequence
 from dataclasses import dataclass, replace
 from datetime import date
 from typing import Final, Literal, TypeAlias
@@ -51,6 +51,9 @@ DOT_REPAIR_FACTOR: Final[float] = (
 DISAGREE_OVERALL_FACTOR: Final[float] = (
     0.8  # any unresolved/majority disagreement (guess, calibrate at step 6)
 )
+_SERVICE_FIELDS: Final[tuple[str, ...]] = (
+    "load_index", "load_index_dual", "load_kg", "load_kg_dual", "speed_symbol", "speed_kmh",
+)  # fmt: skip
 IMAGE_DOMINANCE_RATIO: Final[float] = (
     2.0  # photos of one tyre disagree: a value needs 2x the summed confidence of any other (guess; D-025)
 )
@@ -415,6 +418,13 @@ def _merge_single(items: Sequence[tuple[str, GroupResult]]) -> GroupResult:
     unparsed = [g for _, g in items if not g.parsed]
     if not parsed:
         return _carry([g for _, g in items])
+    if kind == "size" and len(parsed) > 1:
+        voted = _vote_size(parsed)
+        if voted is None:
+            flag = Flag(code=FlagCode.READS_DISAGREE, message="images disagree", field=kind)
+            return _carry([g for _, g in items], [flag])
+        kept = [f for g in unparsed for f in g.flags if f.code is FlagCode.READS_DISAGREE]
+        return replace(voted, flags=dedupe_flags((*voted.flags, *kept)))
     if len({g.key for g in parsed}) > 1:
         flag = Flag(code=FlagCode.READS_DISAGREE, message="images disagree", field=kind)
         dominant = _dominant_value(parsed)
@@ -427,21 +437,81 @@ def _merge_single(items: Sequence[tuple[str, GroupResult]]) -> GroupResult:
     return replace(winner, flags=dedupe_flags((*winner.flags, *kept)), support=support)
 
 
-def _dominant_value(parsed: Sequence[GroupResult]) -> tuple[GroupResult, float] | None:
-    """Value whose summed confidence is at least ``IMAGE_DOMINANCE_RATIO`` x any other one's, with its share.
+def _dominant(
+    groups: Sequence[GroupResult], key: Callable[[GroupResult], Hashable]
+) -> tuple[list[GroupResult], float] | None:
+    """Groups sharing the value whose summed confidence is >= ``IMAGE_DOMINANCE_RATIO`` x any other's, + its share.
 
-    One bad photo of a tyre (too far, glare) must not veto the good ones; a close call still gives no value.
+    One bad photo of a tyre (too far, glare) must not veto the good ones; a close call gives None.
     """
     by_key: dict[Hashable, list[GroupResult]] = {}
-    for g in parsed:
-        by_key.setdefault(g.key, []).append(g)
-    scores = sorted(((sum(g.confidence for g in gs), key) for key, gs in by_key.items()), key=lambda t: -t[0])
-    (top, top_key), (second, _) = scores[0], scores[1]
+    for g in groups:
+        by_key.setdefault(key(g), []).append(g)
+    scores = sorted(((sum(g.confidence for g in gs), k) for k, gs in by_key.items()), key=lambda t: -t[0])
+    top, top_key = scores[0]
+    second = scores[1][0] if len(scores) > 1 else 0.0
+    total = sum(score for score, _ in scores)
     if top <= 0 or top < IMAGE_DOMINANCE_RATIO * second:
         return None
-    agreeing = by_key[top_key]
-    winner = replace(_best(agreeing), support=sum(g.support for g in agreeing))
-    return winner, top / sum(score for score, _ in scores)
+    return by_key[top_key], top / total
+
+
+def _dominant_value(parsed: Sequence[GroupResult]) -> tuple[GroupResult, float] | None:
+    """Whole-key vote (DOT): the dominant value's best group, with support summed over agreeing images."""
+    found = _dominant(parsed, lambda g: g.key)
+    if found is None:
+        return None
+    agreeing, share = found
+    return replace(_best(agreeing), support=sum(g.support for g in agreeing)), share
+
+
+def _spec(g: GroupResult) -> TyreSpec:
+    if not isinstance(g.value, TyreSpec):
+        raise TypeError("size group without a TyreSpec value")
+    return g.value
+
+
+def _core_key(g: GroupResult) -> Hashable:
+    s = _spec(g)
+    return (s.vehicle_class, s.width_mm, s.aspect_ratio, s.construction, s.rim_in)
+
+
+def _service_key(g: GroupResult) -> Hashable:
+    s = _spec(g)
+    return (s.load_index, s.load_index_dual, s.speed_symbol)
+
+
+def _without_service(g: GroupResult) -> GroupResult:
+    """The same size with load index and speed symbol removed (photos disagree on them)."""
+    spec = _spec(g).model_copy(update=dict.fromkeys(_SERVICE_FIELDS) | {"speed_is_minimum": False})
+    spec = spec.model_copy(update={"normalized": render_normalized(spec)})
+    conf = {k: v for k, v in g.field_confidence.items() if k not in _SERVICE_FIELDS}
+    return replace(g, key=spec.normalized, value=spec, field_confidence=conf)
+
+
+def _vote_size(parsed: Sequence[GroupResult]) -> GroupResult | None:
+    """Size over several images, voted in two tiers (D-026): the core size, then load index + speed symbol.
+
+    Only images that agree on the core vote on the service description, and an image that shows no service
+    description does not vote against one. A service conflict without a dominant value drops only those fields.
+    """
+    core = _dominant(parsed, _core_key)
+    if core is None:
+        return None
+    agreeing, core_share = core
+    shown = [g for g in agreeing if _service_key(g) != (None, None, None)]
+    service = _dominant(shown, _service_key) if shown else None
+    if service is not None:
+        supporters, service_share = service
+        winner = replace(_best(supporters), support=sum(g.support for g in supporters))
+    else:
+        service_share = 1.0
+        winner = replace(_without_service(_best(agreeing)), support=sum(g.support for g in agreeing))
+    disagree = core_share < 1.0 or service_share < 1.0 or (bool(shown) and service is None)
+    if not disagree:
+        return winner
+    flag = Flag(code=FlagCode.READS_DISAGREE, message="images disagree", field="size")
+    return _scaled(winner, core_share * service_share, [flag])
 
 
 def _merge_markings(items: Sequence[tuple[str, GroupResult]]) -> GroupResult:
