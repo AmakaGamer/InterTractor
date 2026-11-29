@@ -421,3 +421,11 @@ Template:
   phone (logic duplicated).
 - **Impact:** **A:** none (route only calls `rodi.damage.diff`). Demo: finish a check-in, then start a new inspection
   of the same car and record again.
+
+## D-036 · App: pick saved photos/videos (`image_picker`) and a Windows desktop build for testing
+- **When / who:** Sun 2026-11-29 · C
+- **Status:** active
+- **Decision:** the app gets `image_picker` (Flutter team plugin): a "Galería" button on the photo stage and "Elegir vídeo" on the video stage feed a saved photo/video through the same downscale, quality check and upload queue as a camera shot. `app/windows/` is added; on desktop the camera is replaced by `FileCaptureService` (shutter = file dialog), so the full flow runs on the laptop: `cd app; flutter run -d windows --dart-define=RODI_API_BASE=http://localhost:8000`.
+- **Why:** test the L2/L3/L5 readers with photos taken earlier without walking to a car or using the phone every time; faster iteration for every slot.
+- **Alternatives:** `file_picker` (works too, but `image_picker` gives the native gallery on Android and is endorsed for Windows); a separate test script (does not exercise the app).
+- **Impact:** **C:** demo stays on the phone (the jury must see the camera flow). **All:** picked files are uploaded to our own API only, like camera shots; RODI videos stay in `data/` and must not be copied into the app's folders.
