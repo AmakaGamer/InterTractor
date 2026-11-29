@@ -93,7 +93,7 @@ marked `origin: "mock"`: never use it for grading.
   re-read, which targets exactly that). Tuning set, per photo, with the upright re-read: width 81 %, rim 84 %, speed
   symbol 59 %, load index 59 %, DOT week 60 % / year 56 %; per tyre with all its photos: width 83 %, rim 83 %, speed
   symbol 64 %, DOT week 71 %. **0 % confident-wrong**: no
-  wrong value is ever given with confidence ≥ 0.85; when the model is unsure the field is left empty. Experiment
+  wrong value is ever given with confidence ≥ 0.85; when the model is unsure the field is left empty. A result is `ok` (no receptionist check needed for size and DOT) at confidence ≥ 0.55, a threshold calibrated on our photos (first wrong value at 0.40); on the tuning set 6 of 43 photos are `ok`, all right (D-030). Experiment
   history: `docs/experiments/l2.md`; labels format and capture protocol: `docs/sidewall-capture.md`.
 - **L3**: _B: method, capture protocol, accuracy._
 - **L5**: sharp frames are sampled from the video (OpenCV, blur measured against the video's own median), sent in

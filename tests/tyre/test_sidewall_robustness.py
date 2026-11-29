@@ -81,11 +81,10 @@ def _assert_contract(result: TyreCodeResult) -> None:
 
 
 @pytest.fixture
-def clean(tmp_path: Path, request: pytest.FixtureRequest) -> TyreCodeResult:
+def clean(tmp_path: Path) -> TyreCodeResult:
     result, _ = _run(_write(tmp_path, "clean.jpg", _jpeg(dg.make_sidewall())))
-    # A single read cannot be corroborated, so overview_tiles never reaches ok yet (D-024; until calibration).
-    expected = Status.OK if request.node.callspec.params["_strategy"] == "baseline" else Status.LOW_CONFIDENCE
-    assert result.status is expected and result.spec is not None and result.spec.width_mm is not None
+    # D-030: a clean, confident read is ok under every strategy (a second read is no longer required).
+    assert result.status is Status.OK and result.spec is not None and result.spec.width_mm is not None
     return result
 
 

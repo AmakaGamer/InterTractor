@@ -310,7 +310,13 @@ def test_identical_requests_are_not_sent_twice_nor_counted(
     client = FakeLLMClient(responses=[sread()] * 3)
     result = read_sidewall([img(tmp_path)], element_id="t1", client=client, reference_date=REF)
     assert len(client.calls) == 1 and result.meta.extra["llm_calls"] == 1
-    assert result.status is Status.LOW_CONFIDENCE  # one vote is not a corroboration
+    single = read_sidewall(
+        [img(tmp_path)], element_id="t1", client=FakeLLMClient(responses=[sread()]), reference_date=REF
+    )
+    assert (result.status, result.confidence) == (
+        single.status,
+        single.confidence,
+    )  # the duplicate never voted
 
 
 def test_markings_difference_between_reads_does_not_trigger_a_third_read(tmp_path: Path) -> None:

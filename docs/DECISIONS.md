@@ -346,3 +346,11 @@ Template:
 - **Alternatives:** keep Gemini primary with OpenAI fallback (3 failed retries per call, mixed-model results, unvalidated sides); Gemini fallback (same risk when OpenAI is down: an honest "unmeasurable" is better).
 - **Impact:** **All:** set the two variables in your `.env` and restart the API; re-run any L5 result you want to show. **C:** the elisenda sheet from your run is not representative; please send the LLM cache entries of that run (files in `data/cache/llm` written at that time) so A can replay it.
 
+## D-030 · L2 `ok` is a calibrated threshold (0.55); one clear read can be ok; a DOT not in the photo does not block
+- **When / who:** Sun 2026-11-29 · A
+- **Status:** active (calibrated on 43 dev photos / 12 tyres; the held-out set was not used again)
+- **Decision:** `rodi.tyre.validate`: `ok` iff a size was read, overall confidence ≥ `L2_OK_MIN_CONFIDENCE` (0.55), the size/DOT regions are not marked partly legible, and no blocking flag (L1 blocking flags, `reads_disagree`, `other` = DOT keyword repaired). Two agreeing reads are no longer required (the `CONFIRM_READS_FOR_OK` cap is gone). `field_missing` on the DOT blocks only when a DOT was read but some read omitted it, not when no DOT is in the photo(s). L1 (`policy.OK_MIN_CONFIDENCE` 0.85) is unchanged. `ok` covers size and DOT; markings keep their own `field_confidence["markings"]`.
+- **Why:** with the old rule no photo or tyre was ever `ok` (every result needed the receptionist). On dev, per photo, every result with confidence ≥ 0.41 had all size and DOT values right; the first wrong one is at 0.40, so 0.55 keeps a margin. Result: 6/43 photos and 1/12 tyres `ok`, 0 wrong size/DOT values among them (`docs/experiments/l2.md`). Markings were wrong in 3 of those 6 (missed 3PMSF symbol, a probable invented M+S), always with markings confidence 0.34–0.49.
+- **Alternatives:** keep 0.85 (nothing is ever ok); 0.45 (closer to the first error at 0.40, on 43 photos); counting markings in `ok` (they are the least reliable field and our markings labels are the weakest).
+- **Impact:** **C:** an `ok` L2 result can be shown as "Leído" without the confirm tap for size/DOT; still show markings as "por verificar" when `field_confidence["markings"] < 0.55`, and the DOT as "no visible en la foto" when `spec.dot` is null. **All:** expect some `ok` L2 results now.
+

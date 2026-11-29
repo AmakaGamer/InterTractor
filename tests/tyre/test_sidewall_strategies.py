@@ -79,10 +79,10 @@ def test_baseline_corroborates_a_clean_read_and_can_be_ok(tmp_path: Path) -> Non
 
 
 @pytest.mark.parametrize("name", ["overview", "overview_tiles"])
-def test_single_read_strategies_make_one_call_and_never_claim_ok(tmp_path: Path, name: str) -> None:
+def test_single_read_strategies_make_one_call_and_can_be_ok_when_confident(tmp_path: Path, name: str) -> None:
     result, client = _run(tmp_path, name, [_read()] * 3)
     assert len(client.calls) == 1
-    assert result.status is not Status.OK and result.needs_verification
+    assert result.status is Status.OK  # D-030: a clear confident read is ok without a second call
     assert result.spec is not None and result.spec.width_mm == 205
 
 
