@@ -28,7 +28,7 @@ from rodi.tyre.vlm_schema import PROMPT_VERSION, ImageProblem, Legibility, Sidew
 
 @pytest.fixture(autouse=True)
 def _baseline_strategy(monkeypatch: pytest.MonkeyPatch) -> None:
-    """These tests cover the re-read/tie-break pipeline, which only the ``baseline`` strategy runs (D-023)."""
+    """These tests cover the re-read/tie-break pipeline, which only the ``baseline`` strategy runs (D-024)."""
     monkeypatch.setenv("RODI_L2_READ_STRATEGY", "baseline")
 
 

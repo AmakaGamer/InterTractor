@@ -68,7 +68,7 @@ def _run(
 def test_settings_literal_lists_exactly_the_strategies() -> None:
     hint = typing.get_type_hints(Settings)["l2_read_strategy"]
     assert set(typing.get_args(hint)) == set(STRATEGIES)
-    assert Settings().l2_read_strategy == "overview_tiles"  # D-023
+    assert Settings().l2_read_strategy == "overview_tiles"  # D-024
 
 
 def test_baseline_corroborates_a_clean_read_and_can_be_ok(tmp_path: Path) -> None:
