@@ -9,7 +9,7 @@ says so (`unmeasurable` + reason) and the app offers manual entry. Nothing is gu
 |---|---|---|---|
 | 1 | Tyre code from text (`205/55 R16 91V`, DOT, XL/M+S…) | done, deterministic parser + full load/speed tables | `rodi/tyre/` |
 | 2 | Tyre code from a sidewall photo | done, vision LLM validated by the L1 parser; held-out photos: width 83 %, rim 92 %, load index 42 %, 0 % confident-wrong (see below) | `rodi/tyre/sidewall.py` |
-| 3 | Tread depth, 3 zones per tyre | _B: fill in_ | `rodi/tread/` |
+| 3 | Tread depth, 3 zones per tyre | done; honest at the single-coin method floor (MAE 3.73 mm on our 2-tyre labelled set because every groove exceeds the €2 coin's 3 mm rim cap — see below) | `rodi/tread/` |
 | 4 | Customer report | done, one-page PDF/HTML/JSON in Spanish or Catalan, traffic light per tyre, axle recommendation, tyre age; shared from the phone (see below) | `rodi/report/`, `app/` |
 | 5 | 360° video → damage intake sheet | done, F1 0.61 on RODI's 5 sample cars (see below) | `rodi/damage/` |
 
@@ -83,7 +83,7 @@ ipconfig getifaddr en0                               # macOS: the laptop's LAN I
 `/health` lists in `mocked` the modules still served by mocks; set `RODI_USE_MOCKS=1` to force mocks for every level (UI work
 without API spend; every mock value is marked and the report shows a red "DATOS DE PRUEBA" banner). Endpoints:
 `docs/CONTRACT.md` §5. Stored data: one JSON per inspection in `data/inspections/`, uploads in `data/uploads/`
-(both gitignored); a backend restart mid-demo keeps every stored result. While B's L3 module is missing, tread depth comes from the mock (marked as test data) or from the three gauge depths typed in the app.
+(both gitignored); a backend restart mid-demo keeps every stored result. L3 is served by `rodi/tread/` (see below); the three gauge depths typed in the app are the manual-entry fallback when the receptionist rejects the measurement.
 
 | Variable (prefix `RODI_API_`) | Meaning |
 |---|---|
@@ -195,7 +195,7 @@ if the list changes afterwards, the sheet goes back to "Pendiente de firma". A f
 |---|---|---|---|
 | Google Gemini API (`google-genai` 3.6.1) | supported for L2/L5, **not used** in our results or demo | `gemini-3.6-flash` via `RODI_VLM_PROVIDER=gemini` (reachable 2026-11-28, D-020) | not validated on our evals (quota/503 on the measuring days); D-029 keeps it off until it is |
 | OpenAI API (`openai` 3.60.0, Responses API) | L2 sidewall reading, L5 damage survey/detect/verify | `gpt-5.4-mini` via `RODI_VLM_PROVIDER=openai` + `RODI_VLM_MODEL` (D-029) | **primary**: every L2/L5 number in this README was measured with it; strict JSON-schema output, temperature 0 |
-| _B: L3 services, if any_ | | | |
+| — (none for L3) | tread depth is 100 % local | OpenCV HoughCircles + HSV coin detector, luminance shoulder-row ROI, visible-rim-band depth | no external API; see the L3 bullet above |
 
 Classical (local, no external service): OpenCV (`opencv-python-headless` 5.1) for video decoding, frame sampling and
 sharpness; Pillow + `pillow-heif` for image decoding and crops; `fpdf2` (with the embedded DejaVu Sans font) for the report and intake-sheet PDFs. The app and the API (L4 report, L5 sheet, signature) use no external service. All model calls go through one module, `rodi/llm.py`.
