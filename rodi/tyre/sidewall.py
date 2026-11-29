@@ -321,8 +321,11 @@ def default_client() -> VisionLLM:
     """One process-wide client, so the fallback circuit breaker and cache state persist across tyres.
 
     Failures are not cached (``lru_cache`` does not store exceptions): a missing key is retried on the next tyre.
-    Tests call ``default_client.cache_clear()``.
+    Tests call ``default_client.cache_clear()``. ``RODI_L2_MODEL`` (when set) replaces ``vlm_model`` for L2 only.
     """
+    settings = get_settings()
+    if settings.l2_model:
+        return get_llm_client(settings.model_copy(update={"vlm_model": settings.l2_model}))
     return get_llm_client()
 
 

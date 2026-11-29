@@ -47,3 +47,10 @@ def test_l5_condition_images_rejects_unknown_value(monkeypatch: pytest.MonkeyPat
         Settings(_env_file=None)  # type: ignore[call-arg]
     monkeypatch.setenv("RODI_L5_CONDITION_IMAGES", "tiles")
     assert Settings(_env_file=None).l5_condition_images == "tiles"  # type: ignore[call-arg]
+
+
+def test_l2_model_blank_is_unset(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("RODI_L2_MODEL", " ")
+    assert Settings(_env_file=None).l2_model is None  # type: ignore[call-arg]
+    monkeypatch.setenv("RODI_L2_MODEL", "m-l2")
+    assert Settings(_env_file=None).l2_model == "m-l2"  # type: ignore[call-arg]

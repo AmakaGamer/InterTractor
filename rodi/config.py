@@ -39,6 +39,9 @@ class Settings(BaseSettings):
     l2_read_strategy: Literal[
         "baseline", "overview", "overview_tiles", "overview_tiles_upright", "no_tiebreak", "verify_always"
     ] = "overview_tiles_upright"
+    # L2 model override: blank/unset = vlm_model. gpt-5.5 reads the small load/speed/DOT text better than the default
+    # (docs/experiments/l2.md, D-038); a separate setting so L5 keeps its own model (D-036)
+    l2_model: str | None = None
     log_level: str = "INFO"
     use_mocks: bool = False  # RODI_USE_MOCKS=1 forces rodi/mocks.py everywhere (UI work, demos without keys)
     data_dir: Path = Path("data")
@@ -55,6 +58,7 @@ class Settings(BaseSettings):
         "vlm_fallback_model",
         "l5_detect_model",
         "l5_condition_model",
+        "l2_model",
         mode="before",
     )
     @classmethod
