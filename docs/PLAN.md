@@ -88,7 +88,7 @@ Rule of thumb from RODI: *one level done well beats five half-done* — if a lev
 - [ ] M4: README L3 section + numbers for slides
 
 ## Workstream C — App & reports
-**Status:** M2 done: L4 report (D-023) + L5 intake sheet with on-phone signature (D-027); L5 sheet verified with A's real engine on elisenda (engine side-swap + smeared crops reported to A); next M3 (UI/UX polish priority) · **Blockers:** none (0.5 mm manual tread uncertainty + tread photo order to agree with B)
+**Status:** M2 done: L4 report (D-023) + L5 intake sheet with on-phone signature (D-027); L5 sheet verified with A's real engine on elisenda (engine side-swap + smeared crops reported to A); M4 README C done; next M3 (UI/UX polish priority; on-device quality gate is still `PassAllQualityGate`) · **Blockers:** none (0.5 mm manual tread uncertainty + tread photo order to agree with B)
 - [x] M0: FastAPI stub — `rodi/api/` (`uvicorn rodi.api:app --host 0.0.0.0 --port 8000`), typed errors, `/health`, tests in `tests/api/`
 - [x] M0: Flutter Android project `app/` with connection screen calling `/health` (D-008); `flutter test` green
 - [x] M0: verify from the real phone over the venue Wi-Fi (connect, server down, wrong address: all OK)
@@ -97,6 +97,7 @@ Rule of thumb from RODI: *one level done well beats five half-done* — if a lev
 - [x] M2: L4 customer report (per-tyre depth + traffic light, axle recommendation, tyre size/age), es+ca, PDF shared from the app (D-023)
 - [x] M2: L5 intake sheet: top-down car with numbered pins, confirm/reject per item, multi-page PDF like RODI's, on-phone conformity signature (D-027)
 - [ ] M3: **UI/UX polish is the priority** (visual design: theme, typography, spacing, icons, motion, loading/empty/error states; verified on the phone with screenshots) + guided capture hints + timing test (<3 min)
+- [x] M4: README C sections (backend run + `RODI_API_*` table, app build/run + phone↔laptop, receptionist flow, L4/L5 method, no external service for app/report) + `app/README.md` — *Flutter steps not re-run on this laptop (no SDK here)*
 - [ ] M4: backup demo video/screenshots, slides, rehearsals
 
 ---
