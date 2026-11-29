@@ -57,8 +57,8 @@ _SERVICE_FIELDS: Final[tuple[str, ...]] = (
 IMAGE_DOMINANCE_RATIO: Final[float] = (
     2.0  # photos of one tyre disagree: a value needs 2x the summed confidence of any other (guess; D-025)
 )
-CONFIRM_READS_FOR_OK: Final[int] = (
-    2  # independent reads that must agree on a value before status can be ok (until calibration at step 6)
+L2_OK_MIN_CONFIDENCE: Final[float] = (
+    0.55  # calibrated on the dev photos (D-030): no wrong size/DOT value at or above it; first error at 0.40
 )
 METHOD: Final[str] = "vlm_sidewall"
 
@@ -636,21 +636,27 @@ def _field_confidence(merged: MergedTyre) -> dict[str, float]:
     return out
 
 
-def _corroborated(merged: MergedTyre) -> bool:
-    """Every parsed size/DOT value was seen by ``CONFIRM_READS_FOR_OK`` independent reads (or agreeing images)."""
-    return all(g.support >= CONFIRM_READS_FOR_OK for g in (merged.size, merged.dot) if g.parsed)
+def _blocks_ok(flag: Flag, merged: MergedTyre) -> bool:
+    """Flags that keep an L2 result from ``ok`` (D-030). A DOT that is simply not in the photo(s) does not: it is
+    reported as missing (the DOT is on one side of the tyre only). A DOT read but omitted by some read still does."""
+    if flag.code is FlagCode.FIELD_MISSING and flag.field == "dot" and not merged.dot.parsed:
+        return False
+    return flag.code in policy.BLOCKING_FLAGS or flag.code in (FlagCode.READS_DISAGREE, FlagCode.OTHER)
 
 
 def _is_ok(merged: MergedTyre, confidence: float, flags: Sequence[Flag]) -> bool:
-    blocked = any(f.code in (FlagCode.READS_DISAGREE, FlagCode.OTHER) for f in flags)
-    return merged.size.parsed and not blocked and _corroborated(merged) and policy.is_ok(confidence, flags)
+    """ok = a size was read, nothing blocks, and the calibrated confidence reaches ``L2_OK_MIN_CONFIDENCE``."""
+    blocked = any(_blocks_ok(f, merged) for f in flags)
+    partial = any(g.parsed and g.legibility is Legibility.PARTIAL for g in (merged.size, merged.dot))
+    return merged.size.parsed and confidence >= L2_OK_MIN_CONFIDENCE and not blocked and not partial
 
 
 def _verification_reason(merged: MergedTyre, flags: Sequence[Flag]) -> str:
-    blocking = policy.BLOCKING_FLAGS | {FlagCode.READS_DISAGREE, FlagCode.OTHER}
-    causes = {f.code.value for f in flags if f.code in blocking}
-    if not _corroborated(merged):
-        causes.add("single uncorroborated read")
+    causes = {f.code.value for f in flags if _blocks_ok(f, merged)}
+    if any(g.parsed and g.legibility is Legibility.PARTIAL for g in (merged.size, merged.dot)):
+        causes.add("partly legible")
+    if not merged.size.parsed:
+        causes.add("size not read")
     return "needs verification: " + ", ".join(sorted(causes) or ["low confidence"])
 
 
@@ -687,8 +693,6 @@ def build_result(
     if any(f.code is FlagCode.READS_DISAGREE for f in flags):
         confidence = round(confidence * DISAGREE_OVERALL_FACTOR, 2)
     ok = _is_ok(merged, confidence, flags)
-    if not _corroborated(merged):  # a single uncorroborated read is never reported as ok
-        confidence = min(confidence, round(policy.OK_MIN_CONFIDENCE - 0.01, 2))
     reason = None if ok else _verification_reason(merged, flags)
     return TyreCodeResult(status=Status.OK if ok else Status.LOW_CONFIDENCE, confidence=confidence,
                           needs_verification=not ok, reason=reason, spec=spec, field_confidence=fc,

@@ -1,7 +1,7 @@
 """Level 2 orchestrator: sidewall photo(s) of ONE tyre -> ``TyreCodeResult`` (matches ``SidewallReader``).
 
 Per image: ``prepare_image`` (gate + quality) -> model read 1 on the overview+tiles views -> read 2 on the
-CLAHE-enhanced views (on doubt, or to corroborate a value: ``ok`` needs ``CONFIRM_READS_FOR_OK`` agreeing reads) ->
+CLAHE-enhanced views (on doubt, or to corroborate a value; ``ok`` itself is a calibrated threshold, D-030) ->
 read 3 on the sharpened views only if reads 1 and 2 both parse and conflict. Every read of one image sends different
 bytes, and a request identical to an earlier one is never sent again (it would only hit the cache and fake a vote).
 Hard cap ``MAX_READS`` model calls per image. Images are then merged into one tyre by ``rodi.tyre.validate``.

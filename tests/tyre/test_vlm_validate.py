@@ -10,6 +10,7 @@ from hypothesis import strategies as st
 
 from rodi.contracts import Flag, FlagCode, Meta, Status, TyreCodeResult, TyreMarking
 from rodi.tyre.validate import (
+    L2_OK_MIN_CONFIDENCE,
     METHOD,
     ImageDecoding,
     apply_image_quality,
@@ -110,9 +111,10 @@ def test_dot_only_photo_is_low_confidence_with_only_dot() -> None:
     assert any(f.code is FlagCode.FIELD_MISSING and f.field == "size" for f in res.flags)
 
 
-def test_size_only_photo_is_low_confidence() -> None:
+def test_size_only_photo_can_be_ok_with_the_dot_reported_missing() -> None:
+    """D-030: the DOT is on one side only; its absence is reported, it does not block the size."""
     res = result([dec(dot=None)])
-    assert res.status is Status.LOW_CONFIDENCE and res.spec is not None and res.spec.dot is None
+    assert res.status is Status.OK and res.spec is not None and res.spec.dot is None
     assert any(f.code is FlagCode.FIELD_MISSING and f.field == "dot" for f in res.flags)
 
 
@@ -184,9 +186,10 @@ def test_blurry_flagged_image_caps_confidence() -> None:
     assert blurry.confidence < sure.confidence and FlagCode.BLURRY in codes(blurry)
 
 
-def test_partial_legibility_caps_field_confidence() -> None:
+def test_partial_legibility_caps_field_confidence_and_is_never_ok() -> None:
     res = result([dec(size=region(SIZE, Legibility.PARTIAL, 0.99))])
     assert res.field_confidence["width_mm"] <= 0.6 and res.status is Status.LOW_CONFIDENCE
+    assert "partly legible" in (res.reason or "")
 
 
 def test_majority_of_three_wins_with_penalty_and_reads_disagree() -> None:
@@ -345,12 +348,16 @@ def test_markings_common_to_all_reads_are_kept() -> None:
     assert res.status is Status.OK and FlagCode.READS_DISAGREE not in codes(res)
 
 
-def test_single_uncorroborated_read_is_capped_at_low_confidence() -> None:
-    """Deliberate spec change: ok needs CONFIRM_READS_FOR_OK agreeing reads."""
+def test_single_clear_confident_read_can_be_ok() -> None:
+    """Deliberate spec change (D-030): ok is a calibrated confidence threshold, a second read is not required."""
     alone = result([dec()], corroborate=False)
-    assert alone.status is Status.LOW_CONFIDENCE and alone.needs_verification
-    assert "uncorroborated" in (alone.reason or "") and alone.confidence < 0.85
-    assert result([dec(), dec()]).status is Status.OK
+    assert alone.status is Status.OK and not alone.needs_verification and alone.reason is None
+    assert alone.confidence >= L2_OK_MIN_CONFIDENCE
+
+
+def test_low_confidence_single_read_is_not_ok() -> None:
+    res = result([dec(size=region(SIZE, confidence=0.5), dot=region(DOT, confidence=0.5))], corroborate=False)
+    assert res.confidence < L2_OK_MIN_CONFIDENCE and res.status is Status.LOW_CONFIDENCE
 
 
 def test_two_agreeing_images_corroborate_each_other() -> None:
