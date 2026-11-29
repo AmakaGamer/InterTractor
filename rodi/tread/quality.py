@@ -55,9 +55,14 @@ class QualityReport:
 
     @property
     def usable(self) -> bool:
-        """True if no blocking flag is present (callers decide what blocks)."""
+        """True if no blocking flag is present (callers decide what blocks).
+
+        BLURRY is **advisory**, not blocking (D-034, robustness-uncertainty.md:
+        "quality check warns, it does not block"). The measurement still runs
+        and BLURRY propagates as a flag on the zone/tyre result so the UI can
+        show a "retake" hint while still displaying the number.
+        """
         blocking = {
-            FlagCode.BLURRY,
             FlagCode.UNDEREXPOSED,
             FlagCode.OVEREXPOSED,
             FlagCode.LOW_RESOLUTION,

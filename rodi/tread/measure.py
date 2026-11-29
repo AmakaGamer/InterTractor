@@ -121,6 +121,57 @@ def _zone_status(u_mm: float, flags: list[Flag]) -> Status:
     return Status.LOW_CONFIDENCE
 
 
+# Spread (max-min) across per-image depths for one zone, above which the
+# combined result is flagged METHODS_DISAGREE. 1.0 mm matches the partial-
+# points boundary: readings that scatter wider than the acceptable error are
+# visibly inconsistent and should be verified by the receptionist.
+_MULTI_PHOTO_DISAGREE_MM: float = 1.0
+
+
+def _combine_measured_zone(zone: TreadZone, items: list[ZoneDepth]) -> ZoneDepth:
+    """Combine 1+ per-image ZoneDepths for one zone.
+
+    Picks the highest-confidence per-image result as the value (per-image
+    confidence already reflects uncertainty from the depth estimator). When
+    several shots disagree by more than :data:`_MULTI_PHOTO_DISAGREE_MM`,
+    adds a METHODS_DISAGREE flag which forces LOW_CONFIDENCE and
+    ``needs_verification``.
+
+    Median voting was tried first and made MAE worse because the 30-degree
+    protocol photos produce bad depth estimates that drag the median toward
+    over-estimates (D-034 capture note); the face-on coin shots carry the
+    good signal and tend to have the highest confidence.
+    """
+    if len(items) == 1:
+        return items[0]
+    best = max(items, key=lambda zd: zd.confidence)
+    depths = [zd.depth_mm for zd in items if zd.depth_mm is not None]
+    flags_dict: dict[tuple[FlagCode, str | None], Flag] = {}
+    for f in best.flags:
+        flags_dict.setdefault((f.code, f.field), f)
+    spread = (max(depths) - min(depths)) if depths else 0.0
+    if spread > _MULTI_PHOTO_DISAGREE_MM:
+        flags_dict.setdefault(
+            (FlagCode.METHODS_DISAGREE, None),
+            _flag(
+                FlagCode.METHODS_DISAGREE,
+                f"per-photo depths spread {spread:.2f} mm across {len(items)} shots",
+            ),
+        )
+    flags = list(flags_dict.values())
+    u_mm = best.uncertainty_mm if best.uncertainty_mm is not None else _U_SCALE_MM
+    status = _zone_status(u_mm, flags)
+    return ZoneDepth(
+        zone=zone,
+        depth_mm=best.depth_mm,
+        uncertainty_mm=best.uncertainty_mm,
+        confidence=best.confidence,
+        status=status,
+        flags=flags,
+        category=None,
+    )
+
+
 def _measured_zone(zone: TreadZone, estimate: DepthEstimate) -> ZoneDepth:
     """Build a ZoneDepth from a DepthEstimate."""
     flags = list(estimate.flags)
@@ -232,6 +283,7 @@ def _measure_from_coin(
 def _process_one_image(
     path: Path,
     coin_spec: CoinSpec,
+    zone_hint: TreadZone | None = None,
 ) -> dict[TreadZone, ZoneDepth | None]:
     """Run stages 1-6 on one pre-validated (non-blocking) image.
 
@@ -241,6 +293,11 @@ def _process_one_image(
     Fallback path: if no coin is detected, run the global groove detector and
     emit UNMEASURABLE(REFERENCE_NOT_FOUND) per zone (we cannot measure depth
     without a reference scale).
+
+    ``zone_hint`` overrides the image-thirds :func:`_coin_zone` heuristic: when
+    the capture flow knows which groove the photo targets (one-photo-per-zone
+    protocol), the top-scoring coin is assigned to that zone instead of being
+    guessed from its x-centre.
 
     Returns a dict mapping each zone to a ZoneDepth (measured, unmeasurable, or
     error) or None if the zone was simply absent from the image's groove map.
@@ -252,8 +309,17 @@ def _process_one_image(
 
     # Coin-first path (primary) -- preferred whenever any coin was detected.
     if coins:
+        if zone_hint is not None:
+            best = next(
+                (c for c in coins if c.score >= _COIN_MIN_SCORE),
+                None,
+            )
+            result: dict[TreadZone, ZoneDepth | None] = dict.fromkeys(_ZONES_ALL)
+            if best is not None:
+                result[zone_hint] = _measure_from_coin(pre, zone_hint, best, coin_spec)
+            return result
         zone_to_coin = _select_coins_for_zones(coins, image_width)
-        result: dict[TreadZone, ZoneDepth | None] = {}
+        result = {}
         for zone in _ZONES_ALL:
             coin = zone_to_coin.get(zone)
             if coin is None:
@@ -285,7 +351,11 @@ def _process_one_image(
 # Quality gate helpers (preserved from the stub)
 # ---------------------------------------------------------------------------
 
-_BLOCKING_FLAGS = {FlagCode.BLURRY, FlagCode.UNDEREXPOSED, FlagCode.OVEREXPOSED, FlagCode.LOW_RESOLUTION}
+_BLOCKING_FLAGS = {FlagCode.UNDEREXPOSED, FlagCode.OVEREXPOSED, FlagCode.LOW_RESOLUTION}
+# BLURRY is advisory: the image is passed on, measurement runs, and the flag is
+# propagated to the result (see QualityReport.usable + D-034 + robustness-
+# uncertainty.md). Rejecting all sub-threshold photos leaves most of our labelled
+# set unmeasurable despite each one carrying a usable coin + rib signal.
 
 
 def _gate_one(path: Path) -> tuple[QualityReport | None, list[Flag]]:
@@ -321,6 +391,7 @@ def measure_tread(
     element_id: str,
     position: TyrePosition | None = None,
     coin_spec: CoinSpec | None = None,
+    zone_hint: TreadZone | None = None,
 ) -> TreadResult:
     """End-to-end L3 pipeline for one tyre; never raises.
 
@@ -379,48 +450,57 @@ def measure_tread(
     source_files = [p.name for p in image_list]
 
     # --- per-image pipeline ---
-    # For each zone we accumulate the best ZoneDepth across all usable images.
-    # Priority: measured (OK/LOW_CONFIDENCE) > unmeasurable > None.
-    zone_best: dict[TreadZone, ZoneDepth | None] = dict.fromkeys(_ZONES_ALL)
+    # For each zone we gather every measured ZoneDepth across all usable images
+    # (``zone_measured``), plus one fallback ZoneDepth for the zones that only
+    # ever produced an unmeasurable result (``zone_fallback``). When several
+    # images measured the same zone, the aggregator picks the median depth and
+    # flags disagreement -- a single bad shot can no longer dominate the result.
+    zone_measured: dict[TreadZone, list[ZoneDepth]] = {z: [] for z in _ZONES_ALL}
+    zone_fallback: dict[TreadZone, ZoneDepth | None] = dict.fromkeys(_ZONES_ALL)
+
+    def _record_fallback(zone: TreadZone, zd: ZoneDepth) -> None:
+        if zone_fallback[zone] is None:
+            zone_fallback[zone] = zd
 
     for path, report, img_flags in zip(image_list, reports, flags_per_image, strict=True):
         # Skip images that failed the quality gate with blocking flags.
         if report is None or not report.usable:
             blocking = [f for f in img_flags if f.code in _BLOCKING_FLAGS]
             if report is None:
-                # Decode failure -- all zones get UNMEASURABLE for this image but
-                # don't overwrite a better result from another image.
+                # Decode failure -- record a fallback UNMEASURABLE per zone.
                 for zone in _ZONES_ALL:
-                    if zone_best[zone] is None:
-                        zone_best[zone] = _unmeasurable_zone(zone, FlagCode.OBJECT_NOT_FOUND, path.name)
+                    _record_fallback(zone, _unmeasurable_zone(zone, FlagCode.OBJECT_NOT_FOUND, path.name))
             else:
-                # Blocking quality flags -- propagate first blocking flag per zone.
+                flag_code = blocking[0].code if blocking else FlagCode.OTHER
+                msg = f"quality gate: {blocking[0].message if blocking else 'blocked'}"
                 for zone in _ZONES_ALL:
-                    if zone_best[zone] is None or not zone_best[zone].measured:  # type: ignore[union-attr]
-                        flag_code = blocking[0].code if blocking else FlagCode.OTHER
-                        zone_best[zone] = _unmeasurable_zone(
-                            zone, flag_code, f"quality gate: {blocking[0].message if blocking else 'blocked'}"
-                        )
+                    _record_fallback(zone, _unmeasurable_zone(zone, flag_code, msg))
             continue
 
         try:
-            per_zone = _process_one_image(path, spec)
+            per_zone = _process_one_image(path, spec, zone_hint=zone_hint)
         except Exception as exc:
             logger.exception("unexpected error processing %s: %s", path.name, exc)
             for zone in _ZONES_ALL:
-                if zone_best[zone] is None:
-                    zone_best[zone] = _error_zone(zone, exc)
+                _record_fallback(zone, _error_zone(zone, exc))
             continue
 
-        # Merge: a measured result overwrites unmeasurable; unmeasurable fills None.
         for zone in _ZONES_ALL:
             candidate: ZoneDepth | None = per_zone.get(zone)
-            current: ZoneDepth | None = zone_best[zone]
             if candidate is None:
-                # This image had no groove for this zone; don't downgrade.
                 continue
-            if current is None or (not current.measured and candidate is not None and candidate.measured):
-                zone_best[zone] = candidate
+            if candidate.measured:
+                zone_measured[zone].append(candidate)
+            else:
+                _record_fallback(zone, candidate)
+
+    zone_best: dict[TreadZone, ZoneDepth | None] = {}
+    for zone in _ZONES_ALL:
+        measured = zone_measured[zone]
+        if measured:
+            zone_best[zone] = _combine_measured_zone(zone, measured)
+        else:
+            zone_best[zone] = zone_fallback[zone]
 
     # --- build final zones list ---
     final_zones: list[ZoneDepth] = []

@@ -1,13 +1,16 @@
-"""Stage-6 depth estimator: visible-band model from one coin detection.
+"""Stage-6 depth estimator: visible-disc model from one coin detection.
 
 Pure, side-effect-free. Converts a detected coin ellipse + the rib-top row + the
 mm/px scale into a single-zone :class:`~rodi.tread.types.DepthEstimate`. Zone
 assignment (stage 4), scale derivation (stage 5) and per-tyre aggregation
 (stage 7) live in sibling modules.
 
-Method (plan section 3, steps 5-6): the coin stands edge-down on the groove floor, so
-the visible rim band above the rib surface is ``rib_top_y - coin_top_y`` pixels.
-Converting to mm gives ``band_mm``; the depth is ``coin_rim_mm - band_mm``.
+Method (plan .work/plans/l3_diameter_formula.md): the coin stands edge-down in the
+groove with its **face toward the camera**, so the whole disc is visible above the
+tread surface. The visible height above the rib is ``band_mm = (rib_top_y -
+coin_top_y) * mm_per_px``; the groove depth is ``coin_diameter_mm - band_mm``.
+Max measurable depth is therefore ``coin_diameter_mm`` (~25.75 mm for €2, 23.25 mm
+for €1), well above any real tread depth.
 """
 
 from __future__ import annotations
@@ -45,7 +48,9 @@ def estimate_depth(
     mm_per_px:
         Scale derived from the coin's measured diameter. Must be > 0.
     coin_spec:
-        Physical coin spec (default €1); ``rim_mm`` is the known rim height.
+        Physical coin spec (default €1); ``diameter_mm`` sets the maximum measurable
+        depth. ``rim_mm`` is unused by this estimator (kept on the spec for callers
+        that still need the rim height for other calculations).
 
     Returns
     -------
@@ -65,25 +70,35 @@ def estimate_depth(
     band_px_signed = rib_top_y_px - coin_top_y_px
     band_px = max(0.0, band_px_signed)
     band_mm = band_px * mm_per_px
-    depth_raw_mm = coin_spec.rim_mm - band_mm
+    depth_raw_mm = coin_spec.diameter_mm - band_mm
 
     depth_mm, clamp_flag = clamp_depth(depth_raw_mm)
     flags_list: list[Flag] = [clamp_flag] if clamp_flag is not None else []
 
-    # Silent-clamp guard: if band_px went to 0 because the rib row sits above the
-    # coin top, that's physically impossible (coin stands on the groove floor) and
-    # the raw value just got silently clamped to depth=rim_mm with no flag. Emit
-    # one. When the coin also looks nearly circular (aspect >= 0.95) the root
-    # cause is near-top-down framing — surface the actionable tilt hint (D-033).
+    # Silent-clamp guard 1: band_px went to 0 because the rib row sits above the
+    # coin top. Physically impossible (the coin stands in the groove, the rib must
+    # be below its top). The raw depth silently maxed out at diameter_mm; flag.
+    # If the coin also looks nearly circular (aspect >= 0.95) the root cause is
+    # near-top-down framing without enough groove-axis offset.
     if band_px_signed < 0.0:
         if coin.ellipse.aspect_ratio >= 0.95:
             msg = (
                 f"band negative ({band_px_signed:.1f} px); coin aspect="
-                f"{coin.ellipse.aspect_ratio:.2f} (near-top-down) — "
-                "tilt phone ~30° and re-shoot"
+                f"{coin.ellipse.aspect_ratio:.2f} (near-top-down) - "
+                "rib row above coin top, geometry suspect"
             )
         else:
             msg = f"band negative ({band_px_signed:.1f} px); rib row above coin top"
+        flags_list.append(Flag(code=FlagCode.VALUE_CLAMPED, message=msg, field="depth_mm"))
+
+    # Silent-clamp guard 2: band_mm exceeds diameter_mm, so the raw depth is negative
+    # and got clamped to 0. Means either rib_top_y detection is way off, or the coin
+    # is buried deeper than its diameter (unphysical for real tread).
+    if band_mm > coin_spec.diameter_mm:
+        msg = (
+            f"band_mm={band_mm:.1f} exceeds coin diameter {coin_spec.diameter_mm:.1f}; "
+            "rib detection or coin scale likely wrong"
+        )
         flags_list.append(Flag(code=FlagCode.VALUE_CLAMPED, message=msg, field="depth_mm"))
 
     flags: tuple[Flag, ...] = tuple(flags_list)

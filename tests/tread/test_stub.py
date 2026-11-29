@@ -119,8 +119,17 @@ def test_blurry_photo_surfaces_blurry_flag(tmp_path: Path) -> None:
 
 
 def test_all_photos_unusable_changes_reason(tmp_path: Path) -> None:
-    """When every image fails the gate the reason tells the receptionist to re-shoot."""
-    paths = [_write_blurry_jpeg(tmp_path / f"b{i}.jpg") for i in range(2)]
+    """When every image fails the gate with a *blocking* flag (e.g. underexposed),
+    the reason tells the receptionist to re-shoot. BLURRY is advisory now (D-034)
+    and does not drive this branch, so we use an underexposed photo instead."""
+    paths = []
+    for i in range(2):
+        path = tmp_path / f"dark{i}.jpg"
+        dark = np.full((1600, 1600, 3), 15, dtype=np.uint8)
+        import cv2
+
+        cv2.imwrite(str(path), dark)
+        paths.append(path)
     result = measure_tread(paths, element_id="tyre_FL")
     assert result.status == Status.UNMEASURABLE
     assert result.reason is not None and "no usable photos" in result.reason

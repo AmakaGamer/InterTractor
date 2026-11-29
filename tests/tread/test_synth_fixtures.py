@@ -48,6 +48,7 @@ CIG_REQUIRED_KEYS = {
     "mm_per_px",
     "groove_x",
     "groove_width_px",
+    "rib_top_y_px",
     "visible_band_px",
     "coin_a_px",
     "coin_b_px",

@@ -80,13 +80,14 @@ class CoinOnWhiteSpec:
 class CoinInGrooveSpec:
     """Fully specifies one coin-in-groove synthetic image.
 
-    Models a cross-sectional view looking straight down into the tread.
-    The coin sits edge-down on the groove floor; only the rim above the
-    tread surface is visible.  The ``visible-band model`` (plan §3) gives::
+    Models the receptionist protocol: the coin stands edge-down in the groove
+    with its **face toward the camera**, so the whole disc shows above the tread
+    surface. The visible height above the rib is::
 
-        visible_band_px = max(0, (coin_rim_mm - groove_depth_mm) / mm_per_px)
+        visible_band_px = max(0, (coin_diameter_mm - groove_depth_mm) / mm_per_px)
 
-    Attributes are in px or mm as noted.
+    (``coin_rim_mm`` is stored for reference only; the depth estimator uses
+    ``coin_diameter_mm``.) Attributes are in px or mm as noted.
     """
 
     seed: int
@@ -158,15 +159,17 @@ def generate_coin_on_white(spec: CoinOnWhiteSpec) -> np.ndarray:
 
 
 def generate_coin_in_groove(spec: CoinInGrooveSpec) -> np.ndarray:
-    """Generate a BGR uint8 image showing a vertical groove with a coin inside.
+    """Generate a BGR uint8 image showing a vertical groove with a coin face-on.
 
-    Layout (looking straight down at the tread surface):
+    Layout (receptionist protocol: coin edge-down, face toward camera):
     - Light beige background represents the tread ribs.
     - A dark rectangle of width ``spec.groove_width_px`` represents the groove.
-    - A light grey ellipse (the coin rim band) is drawn inside the groove;
-      its **vertical top** sits at ``rib_top_y - visible_band_px`` where
-      ``visible_band_px = max(0, (coin_rim_mm - groove_depth_mm) / mm_per_px)``.
+    - A light grey circle (the coin disc seen face-on) sits in the groove; its
+      **vertical top** is ``visible_band_px`` above the rib row, where
+      ``visible_band_px = max(0, (coin_diameter_mm - groove_depth_mm) / mm_per_px)``.
 
+    The rib row is placed ``diameter_mm / mm_per_px`` pixels below the image top
+    so the full coin stays inside the frame for any depth in ``_GROOVE_DEPTHS_MM``.
     The groove is guaranteed to be darker than the surrounding tread (sanity
     invariant tested in ``test_synth_fixtures.py``).
 
@@ -177,24 +180,23 @@ def generate_coin_in_groove(spec: CoinInGrooveSpec) -> np.ndarray:
 
     gx = spec.groove_x
     gw = spec.groove_width_px
-    # Groove: dark grey rectangle, full height
-    img[:, gx : gx + gw] = 50  # dark groove floor/walls
 
-    # Rib top is at the top of the image in this simplified model
-    rib_top_y = 0
+    coin_radius_px = round(spec.coin_diameter_mm / (2.0 * spec.mm_per_px))
+    rib_top_y = int(2 * coin_radius_px) + 10  # leave room for the full coin above
+
+    # Groove: dark grey rectangle, from rib_top_y down to the bottom of the image
+    img[rib_top_y:, gx : gx + gw] = 50  # dark groove floor/walls
 
     # Visible band of coin above rib surface
     visible_band_px = max(
         0.0,
-        (spec.coin_rim_mm - spec.groove_depth_mm) / spec.mm_per_px,
+        (spec.coin_diameter_mm - spec.groove_depth_mm) / spec.mm_per_px,
     )
 
-    # Coin ellipse: centred horizontally in the groove, vertically placed so
-    # its top touches rib_top_y - visible_band_px (the band sticking out).
-    coin_a_px = round(spec.coin_diameter_mm / (2.0 * spec.mm_per_px))
-    coin_b_px = max(4, coin_a_px // 6)  # edge-on: narrow vertical extent
+    # Coin: full disc (face toward camera), centred horizontally in the groove.
+    coin_a_px = coin_radius_px
+    coin_b_px = coin_radius_px  # face-on → circular
 
-    # cy is chosen so that (cy - coin_b_px) == rib_top_y - visible_band_px
     coin_top_y = rib_top_y - visible_band_px
     coin_cy = round(coin_top_y + coin_b_px)
     coin_cx = gx + gw // 2
@@ -211,11 +213,11 @@ def generate_coin_in_groove(spec: CoinInGrooveSpec) -> np.ndarray:
     )
     _add_noise(img, rng)
     logger.debug(
-        "Generated coin_in_groove seed=%d depth=%.1fmm visible_band=%.1fpx coin_top_y=%.1f",
+        "Generated coin_in_groove seed=%d depth=%.1fmm visible_band=%.1fpx rib_top_y=%d",
         spec.seed,
         spec.groove_depth_mm,
         visible_band_px,
-        coin_top_y,
+        rib_top_y,
     )
     return img
 
@@ -241,11 +243,13 @@ def _truth_coin_on_white(spec: CoinOnWhiteSpec) -> dict[str, Any]:
 def _truth_coin_in_groove(spec: CoinInGrooveSpec) -> dict[str, Any]:
     visible_band_px = max(
         0.0,
-        (spec.coin_rim_mm - spec.groove_depth_mm) / spec.mm_per_px,
+        (spec.coin_diameter_mm - spec.groove_depth_mm) / spec.mm_per_px,
     )
-    coin_a_px = round(spec.coin_diameter_mm / (2.0 * spec.mm_per_px))
-    coin_b_px = max(4, coin_a_px // 6)
-    coin_top_y = -visible_band_px  # rib_top_y == 0
+    coin_radius_px = round(spec.coin_diameter_mm / (2.0 * spec.mm_per_px))
+    rib_top_y_px = int(2 * coin_radius_px) + 10
+    coin_a_px = coin_radius_px
+    coin_b_px = coin_radius_px  # face-on → circular
+    coin_top_y = rib_top_y_px - visible_band_px
     coin_cy = round(coin_top_y + coin_b_px)
     coin_cx = spec.groove_x + spec.groove_width_px // 2
     return {
@@ -258,6 +262,7 @@ def _truth_coin_in_groove(spec: CoinInGrooveSpec) -> dict[str, Any]:
         "mm_per_px": spec.mm_per_px,
         "groove_x": spec.groove_x,
         "groove_width_px": spec.groove_width_px,
+        "rib_top_y_px": rib_top_y_px,
         "visible_band_px": round(visible_band_px, 4),
         "coin_a_px": coin_a_px,
         "coin_b_px": coin_b_px,

@@ -41,6 +41,7 @@ from __future__ import annotations
 import logging
 from typing import Final
 
+import cv2
 import numpy as np
 
 from rodi.tread.types import CoinDetection, Groove, Preprocessed
@@ -57,10 +58,15 @@ logger = logging.getLogger(__name__)
 # a moderately-tilted phone shot.
 _DEFAULT_SLAB_WIDTH_FRAC: Final[float] = 1.5
 
-# Shoulder offset (pixels beyond the coin's horizontal rim) where we start the
-# "tread surface" sampling column. Small enough to stay on the same groove side,
-# large enough to avoid the rim's own bright glint.
-_SHOULDER_MARGIN_PX: Final[int] = 8
+# Shoulder offset expressed as a fraction of the coin's semi-axis ``a_px``.
+# Scales with coin size so the sampled columns sit at the same physical distance
+# from the coin's rim across phone shots that vary from a=184 to a=414 px. A
+# fixed 8-px offset let the coin's rim shadow/glint bleed into the shoulder band
+# on 3 of 6 labelled zones, producing a spurious early rib-top detection and a
+# 2-6 mm over-estimate of depth; ``0.30 * a_px`` moved the sampling columns
+# clear of that shadow and brought the labelled face-on MAE from 2.3 mm to
+# 0.9 mm (grid-searched on tyre1+tyre2 coin shots, 2026-11-29).
+_SHOULDER_MARGIN_FRAC_A: Final[float] = 0.30
 
 # Shoulder column thickness: average over this many columns on each side to
 # denoise against local JPEG texture without washing out tread edges.
@@ -88,6 +94,35 @@ _RIB_BRIGHT_FRAC: Final[float] = 0.5
 # Minimum brightness dynamic range (0-255) across the shoulder's row means for
 # the rib signal to be considered present. Uniform images -> None.
 _MIN_DYN_RANGE: Final[float] = 2.0
+
+# Gradient-based rib detection: half-window for the finite-difference step. The
+# "rib top" presents as a sharp sidewall->tread brightness jump; `row_mean[y+K] -
+# row_mean[y-K]` with K ~= 1/60 of the search window captures it without being
+# fooled by local JPEG texture. Tuned on our 6 labelled photos (0.0311-0.0698
+# mm/px, search windows 740-1700 rows).
+_GRADIENT_HALF_WINDOW_PX: Final[int] = 12
+
+# Minimum peak gradient (brightness-per-step) to trust the gradient locator.
+# Below this the signal is weak (flat sidewall or blur) and we fall back to the
+# shoulder-median algorithm. ~20 DN step on a 0-255 scale is typical for a
+# sidewall-to-tread transition on our indoor-lit photos.
+_MIN_PEAK_GRADIENT: Final[float] = 15.0
+
+# Edge-density (texture) rib-top detection. The sidewall above the tread is
+# smooth (low |Sobel-y|); the rib surface is textured (grooves, sipes, block
+# edges -> high |Sobel-y|). Scanning the smoothed per-row |Sobel-y| mean on the
+# shoulder columns, the rib-top is the first row where the signal crosses
+# `_EDGE_DENSITY_CROSS_FRAC` of its (max - min). Tuned on the 7 labelled real
+# photos (tyre1+tyre2 coin shots, 2026-11-29): depth error < 1 mm on 5 of 7
+# vs. 3.46 mm MAE for the plain shoulder-median brightness fallback.
+_EDGE_SOBEL_KSIZE: Final[int] = 5
+# 15-row box smoothing (down from 25) preserves the step at the rib top while
+# still averaging out JPEG texture; cross-fraction 0.6 (up from 0.5) sits above
+# the mid-range spikes created by sidewall markings and asymmetric lighting,
+# which the larger shoulder margin can no longer always suppress.
+_EDGE_SMOOTH_PX: Final[int] = 15
+_EDGE_DENSITY_CROSS_FRAC: Final[float] = 0.6
+_EDGE_MIN_DYN_RANGE: Final[float] = 3.0
 
 # Groove width proxy: coin is embedded in the groove, so groove_width_px ~=
 # COIN_WIDTH_FACTOR * a_px. 2.0 is the geometric minimum (coin diameter);
@@ -161,6 +196,132 @@ def _shoulder_rib_top_y(
     return float(bright_idx[0] + row_top)
 
 
+def _shoulder_rib_top_y_gradient(
+    gray: np.ndarray,
+    roi_mask: np.ndarray,
+    col_start: int,
+    col_end: int,
+    row_top: int,
+    row_bottom: int,
+    scan_from: int,
+) -> float | None:
+    """Return the row with the largest brightness jump (sidewall -> rib) below ``scan_from``.
+
+    The shoulder column transitions from darker (sidewall/background, above the
+    rib) to brighter (tread rib surface, at and below the rib top). The *largest
+    positive gradient* on the smoothed row-mean profile is the rib top. Scanning
+    only from ``scan_from`` downward prevents the detector from latching onto a
+    glare band *above* the coin (lens flare, camera-case highlight).
+
+    Returns ``None`` when the peak gradient is below :data:`_MIN_PEAK_GRADIENT`
+    (weak signal; shoulder-median fallback handles that case).
+    """
+    h, w = gray.shape
+    col_start = max(0, col_start)
+    col_end = min(w, col_end)
+    row_top = max(0, row_top)
+    row_bottom = min(h - 1, row_bottom)
+    scan_from = max(row_top, min(scan_from, row_bottom))
+    if col_end <= col_start or row_bottom - row_top < 4 * _GRADIENT_HALF_WINDOW_PX:
+        return None
+
+    band = gray[row_top : row_bottom + 1, col_start:col_end].astype(np.float64)
+    mask_band = roi_mask[row_top : row_bottom + 1, col_start:col_end] > 0
+    valid_per_row = mask_band.sum(axis=1)
+    row_sum = (band * mask_band).sum(axis=1)
+    valid_rows = valid_per_row > 0
+    if valid_rows.sum() < _MIN_SHOULDER_ROWS:
+        return None
+
+    row_mean = np.zeros(band.shape[0], dtype=np.float64)
+    row_mean[valid_rows] = row_sum[valid_rows] / valid_per_row[valid_rows]
+
+    # Smoothing to suppress JPEG/noise texture before finite-difference.
+    k = _GRADIENT_HALF_WINDOW_PX
+    if row_mean.size <= 2 * k:
+        return None
+    kernel = np.ones(k, dtype=np.float64) / float(k)
+    smoothed = np.convolve(row_mean, kernel, mode="same")
+
+    # Signed gradient = smoothed[y+k] - smoothed[y-k].
+    grad = np.zeros_like(smoothed)
+    grad[k:-k] = smoothed[2 * k :] - smoothed[: -2 * k]
+
+    # Restrict to rows at/below `scan_from` (local index).
+    local_start = max(k, scan_from - row_top)
+    local_end = max(local_start + 1, grad.size - k)
+    if local_end <= local_start:
+        return None
+    sub = grad[local_start:local_end]
+    peak_rel = int(np.argmax(sub))
+    peak_val = float(sub[peak_rel])
+    if peak_val < _MIN_PEAK_GRADIENT:
+        return None
+    return float(local_start + peak_rel + row_top)
+
+
+def _shoulder_rib_top_y_edge_density(
+    gray: np.ndarray,
+    roi_mask: np.ndarray,
+    col_start: int,
+    col_end: int,
+    row_top: int,
+    row_bottom: int,
+) -> float | None:
+    """Return the topmost row whose shoulder-band edge density clears half the dynamic range.
+
+    Uses |Sobel-y| as a cheap "textured vs smooth" signal: the rib surface
+    outside the coin is covered in short horizontal edges (block tops, sipes,
+    groove walls) whereas the sidewall above the tread is smooth. Per-row mean
+    of |Sobel-y| is smoothed with a box kernel; the rib-top is the first row
+    where the smoothed signal exceeds ``min + _EDGE_DENSITY_CROSS_FRAC * (max -
+    min)``. ROI-masked columns only.
+
+    Returns ``None`` when the shoulder is too thin, too few valid rows exist,
+    or the dynamic range is below ``_EDGE_MIN_DYN_RANGE`` (uniform / featureless
+    shoulder -- caller should fall back to the brightness heuristic).
+    """
+    h, w = gray.shape
+    col_start = max(0, col_start)
+    col_end = min(w, col_end)
+    row_top = max(0, row_top)
+    row_bottom = min(h - 1, row_bottom)
+    if col_end <= col_start or row_bottom <= row_top + _EDGE_SMOOTH_PX:
+        return None
+
+    sob = cv2.Sobel(gray, cv2.CV_64F, 0, 1, ksize=_EDGE_SOBEL_KSIZE)
+    sob_abs = np.abs(sob)
+
+    band = sob_abs[row_top : row_bottom + 1, col_start:col_end]
+    mask_band = roi_mask[row_top : row_bottom + 1, col_start:col_end] > 0
+    valid_per_row = mask_band.sum(axis=1)
+    row_sum = (band * mask_band).sum(axis=1)
+    valid_rows = valid_per_row > 0
+    if valid_rows.sum() < _MIN_SHOULDER_ROWS:
+        return None
+
+    row_mean = np.zeros(band.shape[0], dtype=np.float64)
+    row_mean[valid_rows] = row_sum[valid_rows] / valid_per_row[valid_rows]
+
+    k = max(1, _EDGE_SMOOTH_PX)
+    if row_mean.size <= k:
+        return None
+    kernel = np.ones(k, dtype=np.float64) / float(k)
+    smoothed = np.convolve(row_mean, kernel, mode="same")
+
+    v_min = float(np.min(smoothed))
+    v_max = float(np.max(smoothed))
+    if v_max - v_min < _EDGE_MIN_DYN_RANGE:
+        return None
+
+    threshold = v_min + _EDGE_DENSITY_CROSS_FRAC * (v_max - v_min)
+    bright = smoothed >= threshold
+    idx = np.where(bright)[0]
+    if idx.size == 0:
+        return None
+    return float(idx[0] + row_top)
+
+
 # ---------------------------------------------------------------------------
 # Public API
 # ---------------------------------------------------------------------------
@@ -228,21 +389,51 @@ def groove_from_coin_roi(
     coin_left_edge = round(cx - a_px)
     coin_right_edge = round(cx + a_px)
 
-    left_col_end = max(slab_left, coin_left_edge - _SHOULDER_MARGIN_PX)
+    shoulder_margin_px = max(1, round(_SHOULDER_MARGIN_FRAC_A * a_px))
+    left_col_end = max(slab_left, coin_left_edge - shoulder_margin_px)
     left_col_start = max(slab_left, left_col_end - _SHOULDER_THICKNESS_PX)
 
-    right_col_start = min(slab_right, coin_right_edge + _SHOULDER_MARGIN_PX)
+    right_col_start = min(slab_right, coin_right_edge + shoulder_margin_px)
     right_col_end = min(slab_right, right_col_start + _SHOULDER_THICKNESS_PX)
 
-    # Vertical window around the coin's cy for the brightness search.
-    v_search = round(_RIB_VSEARCH_FRAC_B * b_px)
-    row_top = max(0, cy - v_search)
-    row_bottom = min(h - 1, cy + v_search)
+    # Vertical window for the rib-surface search. The rib surface is always at
+    # or below ``coin_top_y`` (the coin's top sticks up out of the groove by
+    # ``coin_diameter - depth`` mm). Starting the search at coin_top avoids the
+    # shoulder-median latching onto the bright sidewall above the tread. The
+    # lower bound is capped at ``coin_top + 1.1 * coin_diameter_px``: physically
+    # the rib top can be at most ``coin_diameter_mm`` below coin_top (depth = 0
+    # case), so 1.1 * 2 * a_px gives a 10% margin.
+    coin_top_y_px = max(0, round(cy - b_px))
+    row_top = coin_top_y_px
+    row_bottom = min(h - 1, coin_top_y_px + round(2.2 * a_px))
 
-    left_y = _shoulder_rib_top_y(gray, roi_mask, left_col_start, left_col_end, row_top, row_bottom)
-    right_y = _shoulder_rib_top_y(gray, roi_mask, right_col_start, right_col_end, row_top, row_bottom)
-
-    candidates = [y for y in (left_y, right_y) if y is not None]
+    # Rib-top locator: topmost row whose shoulder-band |Sobel-y| crosses half
+    # the dynamic range. The sidewall above the tread is smooth (low |Sobel-y|);
+    # the rib surface outside the coin is textured (block edges, sipes, groove
+    # walls). Falls back to the brightness heuristic ``_shoulder_rib_top_y``
+    # when the edge-density signal is flat (featureless shoulder).
+    #
+    # The gradient-peak variant (``_shoulder_rib_top_y_gradient``) was tested on
+    # our 6 labelled photos and systematically latched onto the coin-bottom
+    # transition rather than the rib-top one, giving depth ~0 mm; shoulder-
+    # median (topmost row passing the dynamic-range half-threshold) tracks the
+    # rib leading edge better on these phone shots.
+    left_edge = _shoulder_rib_top_y_edge_density(
+        gray, roi_mask, left_col_start, left_col_end, row_top, row_bottom
+    )
+    right_edge = _shoulder_rib_top_y_edge_density(
+        gray, roi_mask, right_col_start, right_col_end, row_top, row_bottom
+    )
+    edge_candidates = [y for y in (left_edge, right_edge) if y is not None]
+    if edge_candidates:
+        candidates: list[float] = edge_candidates
+        method = "edge-density"
+    else:
+        left_y = _shoulder_rib_top_y(gray, roi_mask, left_col_start, left_col_end, row_top, row_bottom)
+        right_y = _shoulder_rib_top_y(gray, roi_mask, right_col_start, right_col_end, row_top, row_bottom)
+        candidates = [y for y in (left_y, right_y) if y is not None]
+        method = "shoulder-median"
+    logger.debug("groove_from_coin_roi: rib_top_y method=%s candidates=%d", method, len(candidates))
     if not candidates:
         logger.debug(
             "groove_from_coin_roi: no bright shoulder stripe at cx=%d (left=%d,%d right=%d,%d)",

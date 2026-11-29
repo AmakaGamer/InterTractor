@@ -10,7 +10,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 from pathlib import Path
 
-from rodi.contracts import TreadResult, TyrePosition
+from rodi.contracts import TreadResult, TreadZone, TyrePosition
 from rodi.tread.measure import measure_tread as _measure_tread
 
 __all__ = ["measure_tread"]
@@ -21,6 +21,7 @@ def measure_tread(
     *,
     element_id: str,
     position: TyrePosition | None = None,
+    zone_hint: TreadZone | None = None,
 ) -> TreadResult:
     """Return a :class:`~rodi.contracts.TreadResult` for one tyre.
 
@@ -28,8 +29,10 @@ def measure_tread(
         images: One or more paths to tyre-tread photographs.
         element_id: Stable identifier for this tyre element (e.g. ``"tyre_FL"``).
         position: Optional tyre position on the vehicle.
+        zone_hint: If set, the capture flow's known target zone; coins are
+            assigned to this zone instead of the image-thirds heuristic.
 
     Returns:
         A :class:`~rodi.contracts.TreadResult`; never raises.
     """
-    return _measure_tread(images, element_id=element_id, position=position)
+    return _measure_tread(images, element_id=element_id, position=position, zone_hint=zone_hint)

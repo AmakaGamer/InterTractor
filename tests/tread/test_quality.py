@@ -38,14 +38,16 @@ def test_sharp_image_passes_all_checks(tmp_path: Path) -> None:
     assert report.sharpness > BLURRY_LAPLACIAN_VAR
 
 
-def test_blurry_image_flagged(tmp_path: Path) -> None:
+def test_blurry_image_flagged_but_still_usable(tmp_path: Path) -> None:
+    """BLURRY is advisory, not blocking (D-034): the flag is raised but `usable`
+    stays True so the measurement pipeline still runs on near-threshold shots."""
     sharp = _sharp_tread_like()
     blurred = cv2.GaussianBlur(sharp, (51, 51), 15)
     path = _write_jpeg(tmp_path / "blurry.jpg", blurred)
     report = check_image(path)
     codes = {f.code for f in report.flags}
     assert FlagCode.BLURRY in codes
-    assert not report.usable
+    assert report.usable
 
 
 def test_underexposed_image_flagged(tmp_path: Path) -> None:

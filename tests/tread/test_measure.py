@@ -340,3 +340,82 @@ def test_nonexistent_path_has_object_not_found_flag() -> None:
     assert any(f.field == "x.jpg" for f in result.flags if f.code is FlagCode.OBJECT_NOT_FOUND), (
         f"no OBJECT_NOT_FOUND flag with field='x.jpg': {result.flags}"
     )
+
+
+# ---------------------------------------------------------------------------
+# 6. Multi-photo aggregator: best-confidence voting + METHODS_DISAGREE
+# ---------------------------------------------------------------------------
+
+
+def _measured(zone: TreadZone, depth_mm: float, u_mm: float = 0.3, confidence: float = 0.85) -> ZoneDepth:
+    return ZoneDepth(
+        zone=zone,
+        depth_mm=depth_mm,
+        uncertainty_mm=u_mm,
+        confidence=confidence,
+        status=Status.OK,
+        flags=[],
+        category=None,
+    )
+
+
+def test_combine_measured_zone_single_item_passthrough() -> None:
+    """One measurement returns itself unchanged."""
+    from rodi.tread.measure import _combine_measured_zone
+
+    only = _measured(TreadZone.CENTRE, 5.0, u_mm=0.2, confidence=0.9)
+    out = _combine_measured_zone(TreadZone.CENTRE, [only])
+    assert out is only
+
+
+def test_combine_measured_zone_picks_highest_confidence() -> None:
+    """With multiple agreeing shots, the highest-confidence depth wins."""
+    from rodi.tread.measure import _combine_measured_zone
+
+    low_conf = _measured(TreadZone.INNER, 5.1, u_mm=1.8, confidence=0.2)
+    high_conf = _measured(TreadZone.INNER, 5.0, u_mm=0.1, confidence=0.95)
+    out = _combine_measured_zone(TreadZone.INNER, [low_conf, high_conf])
+    assert out.depth_mm == high_conf.depth_mm
+    assert out.confidence == pytest.approx(high_conf.confidence)
+
+
+def test_combine_measured_zone_wide_spread_adds_disagree_flag() -> None:
+    """Depth spread > 1.0 mm raises METHODS_DISAGREE and downgrades to LOW_CONFIDENCE."""
+    from rodi.tread.measure import _combine_measured_zone
+
+    a = _measured(TreadZone.OUTER, 4.5, u_mm=0.2, confidence=0.9)
+    b = _measured(TreadZone.OUTER, 8.0, u_mm=0.2, confidence=0.7)
+    out = _combine_measured_zone(TreadZone.OUTER, [a, b])
+    assert out.depth_mm == a.depth_mm
+    codes = {f.code for f in out.flags}
+    assert FlagCode.METHODS_DISAGREE in codes
+    assert out.status is Status.LOW_CONFIDENCE
+
+
+def test_combine_measured_zone_agreement_keeps_ok_status() -> None:
+    """Depth spread <= 1.0 mm: no METHODS_DISAGREE, OK status preserved."""
+    from rodi.tread.measure import _combine_measured_zone
+
+    a = _measured(TreadZone.CENTRE, 4.9, u_mm=0.2, confidence=0.8)
+    b = _measured(TreadZone.CENTRE, 5.3, u_mm=0.2, confidence=0.9)
+    out = _combine_measured_zone(TreadZone.CENTRE, [a, b])
+    assert out.status is Status.OK
+    assert not any(f.code is FlagCode.METHODS_DISAGREE for f in out.flags)
+
+
+# ---------------------------------------------------------------------------
+# 7. zone_hint overrides image-thirds coin→zone assignment
+# ---------------------------------------------------------------------------
+
+
+def test_zone_hint_unmeasurable_zones_filled_when_no_coin(tmp_path: Path) -> None:
+    """With zone_hint=INNER on a sharp-no-coin image, INNER gets REFERENCE_NOT_FOUND
+    (from the global-fallback path) and the other zones are filled with
+    "no images covered this zone" placeholders. No image-thirds leakage: INNER
+    receives the signal regardless of the coin's x-position."""
+    sharp = _write_sharp_jpeg(tmp_path / "sharp_hint.jpg")
+    result = measure_tread([sharp], element_id="hint-nocoin", zone_hint=TreadZone.INNER)
+    zones = {z.zone: z for z in result.zones}
+    # All three zones present, all unmeasurable (no coin in a striped synthetic).
+    for z in (TreadZone.INNER, TreadZone.CENTRE, TreadZone.OUTER):
+        assert zones[z].status is Status.UNMEASURABLE

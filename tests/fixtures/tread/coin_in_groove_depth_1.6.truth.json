@@ -1,16 +1,17 @@
 {
   "coin_a_px": 145,
-  "coin_b_px": 24,
+  "coin_b_px": 145,
   "coin_cx": 220,
-  "coin_cy": 0,
+  "coin_cy": 174,
   "coin_diameter_mm": 23.25,
   "coin_rim_mm": 3.5,
   "groove_depth_mm": 1.6,
   "groove_width_px": 80,
   "groove_x": 180,
   "mm_per_px": 0.08,
+  "rib_top_y_px": 300,
   "seed": 26,
   "size_px": 480,
   "type": "coin_in_groove",
-  "visible_band_px": 23.75
+  "visible_band_px": 270.625
 }
