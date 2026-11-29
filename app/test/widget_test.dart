@@ -27,7 +27,7 @@ void main() {
 
     expect(find.textContaining('Conectado'), findsOneWidget);
     expect(find.textContaining('datos de prueba'), findsOneWidget);
-    expect(find.byIcon(Icons.check_circle), findsOneWidget);
+    expect(find.byKey(const Key('connectionOk')), findsOneWidget);
   });
 
   testWidgets('shows a readable error when the server is unreachable', (

@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 
 import '../capture/capture_service.dart';
 import '../l10n/strings.dart';
+import '../theme/rodi_theme.dart';
 
 enum _CameraState { starting, ready, denied, unavailable }
 
@@ -154,16 +155,7 @@ class _CameraGuardState extends State<CameraGuard> with WidgetsBindingObserver {
   Widget build(BuildContext context) {
     return switch (_state) {
       _CameraState.ready => widget.builder(context),
-      _CameraState.starting => Center(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const CircularProgressIndicator(),
-            const SizedBox(height: 16),
-            Text(_switching ? Strings.cameraSwitching : Strings.cameraStarting),
-          ],
-        ),
-      ),
+      _CameraState.starting => _Starting(switching: _switching),
       _CameraState.denied => _Problem(
         title: Strings.cameraDenied,
         body: Strings.cameraDeniedHelp,
@@ -175,6 +167,78 @@ class _CameraGuardState extends State<CameraGuard> with WidgetsBindingObserver {
         onRetry: _open,
       ),
     };
+  }
+}
+
+/// Camera opening: a graphite tile with a breathing camera icon (not a bare spinner) and one short line.
+class _Starting extends StatefulWidget {
+  const _Starting({required this.switching});
+
+  final bool switching;
+
+  @override
+  State<_Starting> createState() => _StartingState();
+}
+
+class _StartingState extends State<_Starting>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _breath = AnimationController(
+    vsync: this,
+    duration: RodiMotion.pulse,
+  );
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (MediaQuery.maybeDisableAnimationsOf(context) ?? false) {
+      _breath.stop();
+    } else if (!_breath.isAnimating) {
+      _breath.repeat(reverse: true);
+    }
+  }
+
+  @override
+  void dispose() {
+    _breath.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final text = Theme.of(context).textTheme;
+    return ColoredBox(
+      color: RodiColors.ink,
+      child: Center(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            FadeTransition(
+              opacity: Tween(begin: 0.5, end: 1.0).animate(_breath),
+              child: Container(
+                width: 88,
+                height: 88,
+                decoration: BoxDecoration(
+                  color: RodiColors.graphite,
+                  borderRadius: BorderRadius.circular(RodiRadius.l),
+                ),
+                child: const Icon(
+                  Icons.photo_camera_rounded,
+                  size: 40,
+                  color: RodiColors.yellow,
+                ),
+              ),
+            ),
+            const SizedBox(height: RodiSpace.l),
+            Text(
+              widget.switching
+                  ? Strings.cameraSwitching
+                  : Strings.cameraStarting,
+              style: text.titleMedium?.copyWith(color: RodiColors.white),
+            ),
+          ],
+        ),
+      ),
+    );
   }
 }
 
@@ -191,30 +255,50 @@ class _Problem extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Center(
-      child: Padding(
-        padding: const EdgeInsets.all(24),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(Icons.no_photography, size: 64, color: Colors.red.shade700),
-            const SizedBox(height: 16),
-            Text(
-              title,
-              style: Theme.of(context).textTheme.titleLarge,
-              textAlign: TextAlign.center,
-            ),
-            if (body != null) ...[
-              const SizedBox(height: 8),
-              Text(body!, textAlign: TextAlign.center),
+    final text = Theme.of(context).textTheme;
+    return ColoredBox(
+      color: RodiColors.ink,
+      child: Center(
+        child: Padding(
+          padding: const EdgeInsets.all(RodiSpace.xl),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                width: 88,
+                height: 88,
+                decoration: BoxDecoration(
+                  color: RodiColors.graphite,
+                  borderRadius: BorderRadius.circular(RodiRadius.l),
+                ),
+                child: const Icon(
+                  Icons.no_photography_rounded,
+                  size: 40,
+                  color: RodiColors.danger,
+                ),
+              ),
+              const SizedBox(height: RodiSpace.l),
+              Text(
+                title,
+                style: text.headlineSmall?.copyWith(color: RodiColors.white),
+                textAlign: TextAlign.center,
+              ),
+              if (body != null) ...[
+                const SizedBox(height: RodiSpace.s),
+                Text(
+                  body!,
+                  style: text.bodyMedium?.copyWith(color: RodiColors.white),
+                  textAlign: TextAlign.center,
+                ),
+              ],
+              const SizedBox(height: RodiSpace.xl),
+              FilledButton(
+                onPressed: onRetry,
+                style: FilledButton.styleFrom(minimumSize: const Size(200, 56)),
+                child: const Text(Strings.retry),
+              ),
             ],
-            const SizedBox(height: 24),
-            FilledButton(
-              onPressed: onRetry,
-              style: FilledButton.styleFrom(minimumSize: const Size(200, 56)),
-              child: const Text(Strings.retry),
-            ),
-          ],
+          ),
         ),
       ),
     );

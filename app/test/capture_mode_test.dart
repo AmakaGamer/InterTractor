@@ -6,6 +6,7 @@ import 'package:rodi_vision/src/screens/capture_screen.dart';
 import 'package:rodi_vision/src/state/inspection_controller.dart';
 import 'package:rodi_vision/src/state/upload_queue.dart';
 
+import 'fakes/capture_helpers.dart';
 import 'fakes/fake_capture_service.dart';
 import 'fakes/fake_queue_store.dart';
 import 'fakes/fake_rodi_api.dart';
@@ -58,55 +59,47 @@ void main() {
     controller.dispose();
   }
 
-  Future<void> toVideo(WidgetTester tester) async {
-    for (var i = 0; i < 8; i++) {
-      await tester.tap(find.byKey(const Key('shutter')));
+  Future<void> toVideo(WidgetTester tester) => takeAllPhotos(tester);
+
+  testWidgets(
+    'video stage prepares video once; back prepares photo; preview rebuilds',
+    (tester) async {
+      await pumpScreen(tester);
+      expect(capture.prepared, [CaptureMode.photo]);
+      expect(find.text('preview#1-photo'), findsOneWidget);
+
+      await toVideo(tester);
+      expect(capture.prepared.where((m) => m == CaptureMode.video).length, 1);
+      expect(capture.openMode, CaptureMode.video);
+      expect(find.text('preview#2-video'), findsOneWidget);
+
+      await tester.tap(find.byKey(const Key('back-to-photos')));
       await tester.pump();
-      await tester.pump(const Duration(milliseconds: 50));
-    }
-    await tester.pump();
-  }
+      await tester.pump();
+      expect(capture.prepared.last, CaptureMode.photo);
+      expect(capture.openMode, CaptureMode.photo);
+      expect(find.text('preview#3-photo'), findsOneWidget);
+      await finish(tester);
+    },
+  );
 
-  testWidgets('video stage prepares video once; back prepares photo; preview rebuilds', (
-    tester,
-  ) async {
-    await pumpScreen(tester);
-    expect(capture.prepared, [CaptureMode.photo]);
-    expect(find.text('preview#1-photo'), findsOneWidget);
+  testWidgets(
+    'a failed switch shows camera unavailable with Reintentar, then recovers',
+    (tester) async {
+      await pumpScreen(tester);
+      capture.switchError = const CaptureException('no_camera');
+      await toVideo(tester);
+      expect(find.text(Strings.cameraUnavailable), findsOneWidget);
+      expect(find.text(Strings.retry), findsOneWidget);
 
-    await toVideo(tester);
-    expect(
-      capture.prepared.where((m) => m == CaptureMode.video).length,
-      1,
-    );
-    expect(capture.openMode, CaptureMode.video);
-    expect(find.text('preview#2-video'), findsOneWidget);
-
-    await tester.tap(find.text(Strings.backToPhotos));
-    await tester.pump();
-    await tester.pump();
-    expect(capture.prepared.last, CaptureMode.photo);
-    expect(capture.openMode, CaptureMode.photo);
-    expect(find.text('preview#3-photo'), findsOneWidget);
-    await finish(tester);
-  });
-
-  testWidgets('a failed switch shows camera unavailable with Reintentar, then recovers', (
-    tester,
-  ) async {
-    await pumpScreen(tester);
-    capture.switchError = const CaptureException('no_camera');
-    await toVideo(tester);
-    expect(find.text(Strings.cameraUnavailable), findsOneWidget);
-    expect(find.text(Strings.retry), findsOneWidget);
-
-    await tester.tap(find.text(Strings.retry));
-    await tester.pump();
-    await tester.pump();
-    expect(find.byKey(const Key('record-toggle')), findsOneWidget);
-    expect(capture.openMode, CaptureMode.video);
-    await finish(tester);
-  });
+      await tester.tap(find.text(Strings.retry));
+      await tester.pump();
+      await tester.pump();
+      expect(find.byKey(const Key('record-toggle')), findsOneWidget);
+      expect(capture.openMode, CaptureMode.video);
+      await finish(tester);
+    },
+  );
 
   testWidgets('pause and resume in video mode reopens in video mode', (
     tester,

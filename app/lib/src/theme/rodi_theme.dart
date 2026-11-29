@@ -21,6 +21,16 @@ abstract final class RodiColors {
   static const change = Color(0xFFE66E00);
   static const illegal = Color(0xFFB71C1C);
   static const unknown = Color(0xFF757575);
+
+  // UI v2 (D-043): tinted backgrounds paired with the status colours, darker text tones for small status labels
+  // on white (the raw traffic-light yellow fails contrast as text), and the EU number-plate blue.
+  static const okSoft = Color(0xFFE3F1E4);
+  static const changeSoft = Color(0xFFFDE9D6);
+  static const changeInk = Color(0xFF6B3300);
+  static const changeLine = Color(0xFFF3C8A2);
+  static const illegalSoft = Color(0xFFFBE0DE);
+  static const planText = Color(0xFF8A6A00);
+  static const plateBlue = Color(0xFF1D4FB3);
 }
 
 /// 4-pt spacing scale.

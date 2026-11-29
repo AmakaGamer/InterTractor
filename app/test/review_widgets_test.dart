@@ -7,7 +7,9 @@ import 'package:rodi_vision/src/l10n/strings.dart';
 import 'package:rodi_vision/src/models/models.dart';
 import 'package:rodi_vision/src/widgets/damage_tile.dart';
 import 'package:rodi_vision/src/widgets/manual_entry_sheets.dart';
+import 'package:rodi_vision/src/theme/rodi_theme.dart';
 import 'package:rodi_vision/src/widgets/traffic_light.dart';
+import 'package:rodi_vision/src/widgets/upload_badge.dart';
 import 'package:rodi_vision/src/widgets/tyre_card.dart';
 
 Inspection _fixture() => Inspection.fromJson(
@@ -36,10 +38,14 @@ DamageItem _damage({ReviewDecision review = ReviewDecision.unreviewed}) =>
 
 void main() {
   testWidgets('ok tread shows three depths, light icon and word', (t) async {
-    await t.pumpWidget(_wrap(TyreCard(tyre: _tyre('FL'))));
+    await t.pumpWidget(
+      _wrap(TyreCard(tyre: _tyre('FL'), initiallyExpanded: true)),
+    );
+    // Open row: the full zone list; the compact line above it shows the same depths in one line.
     expect(find.text('4,6 mm'), findsOneWidget);
     expect(find.text('4,9 mm'), findsOneWidget);
-    expect(find.text('4,8 mm'), findsOneWidget);
+    expect(find.text('4,8 mm'), findsWidgets);
+    expect(find.text('4,6 · 4,9 · 4,8 mm', findRichText: true), findsOneWidget);
     expect(find.text(Strings.treadOk), findsOneWidget);
     expect(find.byIcon(Icons.check_circle), findsWidgets);
     expect(find.text(Strings.flagMockData), findsWidgets);
@@ -61,10 +67,13 @@ void main() {
   });
 
   testWidgets('manual tread shows verify badge and manual origin', (t) async {
-    await t.pumpWidget(_wrap(TyreCard(tyre: _tyre('FR'))));
+    await t.pumpWidget(
+      _wrap(TyreCard(tyre: _tyre('FR'), initiallyExpanded: true)),
+    );
     expect(find.byKey(const Key('verifyBadge')), findsOneWidget);
     expect(find.text(Strings.originManual), findsOneWidget);
-    expect(find.text(Strings.flagNearThreshold), findsOneWidget);
+    // The reason also sits in the inline fix box of the row.
+    expect(find.text(Strings.flagNearThreshold), findsWidgets);
   });
 
   testWidgets('readable sidewall and manual tread can still be edited', (
@@ -90,6 +99,7 @@ void main() {
       _wrap(
         TyreCard(
           tyre: tyre,
+          initiallyExpanded: true,
           onEnterTyreCode: () => code++,
           onEnterDepths: () => depths++,
         ),
@@ -221,24 +231,157 @@ void main() {
     expect([c, r], [1, 1]);
   });
 
-  testWidgets('accepted damage shows state text and disables confirm', (
-    t,
-  ) async {
+  testWidgets(
+    'decided damage shows a status chip and only the opposite action',
+    (t) async {
+      await t.pumpWidget(
+        _wrap(
+          DamageTile(
+            damage: _damage(review: ReviewDecision.accepted),
+            onConfirm: () {},
+            onReject: () {},
+          ),
+        ),
+      );
+      expect(find.text(Strings.damageConfirmed), findsOneWidget);
+      expect(find.byIcon(Icons.check_circle_rounded), findsOneWidget);
+      expect(find.byKey(const Key('confirmDamage')), findsNothing);
+      expect(find.byKey(const Key('rejectDamage')), findsOneWidget);
+    },
+  );
+
+  testWidgets('rejected damage can be confirmed again with one tap', (t) async {
+    var c = 0;
     await t.pumpWidget(
       _wrap(
         DamageTile(
-          damage: _damage(review: ReviewDecision.accepted),
-          onConfirm: () {},
+          damage: _damage(review: ReviewDecision.rejected),
+          onConfirm: () => c++,
           onReject: () {},
         ),
       ),
     );
-    expect(find.text(Strings.damageConfirmed), findsOneWidget);
-    expect(
-      t
-          .widget<ButtonStyleButton>(find.byKey(const Key('confirmDamage')))
-          .onPressed,
-      isNull,
-    );
+    expect(find.text(Strings.damageRejected), findsOneWidget);
+    expect(find.byKey(const Key('rejectDamage')), findsNothing);
+    await t.tap(find.byKey(const Key('confirmDamage')));
+    expect(c, 1);
   });
+
+  testWidgets('damage card shows zone, video time and the given photo', (
+    t,
+  ) async {
+    final d = DamageItem(
+      damageId: 'd1',
+      number: 2,
+      descriptionEs: 'Abolladura',
+      zone: const CarZone(part: 'door', detailEs: 'Puerta trasera izq.'),
+      status: DamageStatus.pendingVerification,
+      review: ReviewDecision.unreviewed,
+      origin: Origin.auto,
+      evidence: const [Evidence(timestampS: 74.6, frameRef: 'f.jpg')],
+    );
+    await t.pumpWidget(
+      _wrap(
+        DamageTile(
+          damage: d,
+          onConfirm: () {},
+          onReject: () {},
+          photo: const SizedBox(key: Key('photo'), width: 76, height: 76),
+        ),
+      ),
+    );
+    expect(find.text('Puerta trasera izq. · vídeo 1:14'), findsOneWidget);
+    expect(t.getSize(find.byKey(const Key('photo'))), const Size(76, 76));
+  });
+
+  test('videoTime formats m:ss and clamps bad input', () {
+    expect(videoTime(0), '0:00');
+    expect(videoTime(59.9), '0:59');
+    expect(videoTime(125), '2:05');
+    expect(videoTime(-3), '0:00');
+    expect(videoTime(double.nan), '0:00');
+  });
+
+  testWidgets('status badge carries icon and word for every category', (
+    t,
+  ) async {
+    for (final c in TreadCategory.values) {
+      await t.pumpWidget(_wrap(StatusBadge.category(c)));
+      expect(find.text(categoryLabel(c)), findsOneWidget);
+      expect(find.byIcon(categoryIcon(c)), findsOneWidget);
+    }
+    // Text on the solid colour is readable: ink on amber/orange, white on the rest.
+    expect(categoryOnColor(TreadCategory.plan), RodiColors.ink);
+    expect(categoryOnColor(TreadCategory.change), RodiColors.ink);
+    expect(categoryOnColor(TreadCategory.ok), RodiColors.white);
+    expect(categoryInk(TreadCategory.plan), RodiColors.planText);
+  });
+
+  testWidgets('upload summary chip: failed > in flight > all sent', (t) async {
+    Future<void> pump(int failed, int inFlight) => t.pumpWidget(
+      _wrap(UploadSummaryChip(failed: failed, inFlight: inFlight)),
+    );
+    await pump(0, 0);
+    expect(find.text(Strings.allSent), findsOneWidget);
+    expect(find.byKey(const Key('summaryDone')), findsOneWidget);
+    await pump(0, 2);
+    await t.pumpAndSettle();
+    expect(find.text(Strings.uploadUploading), findsOneWidget);
+    expect(find.byKey(const Key('summaryPending')), findsOneWidget);
+    await pump(1, 2);
+    await t.pumpAndSettle();
+    expect(find.text(Strings.uploadFailed), findsOneWidget);
+    expect(find.byKey(const Key('summaryFailed')), findsOneWidget);
+  });
+
+  testWidgets(
+    'compact tyre row: wheel code, size, fix box; tap opens the breakdown',
+    (t) async {
+      final base = _tyre('FL');
+      final tyre = TyreInspection(
+        position: TyrePosition.fl,
+        sidewall: TyreCodeResult(
+          status: ResultStatus.ok,
+          needsVerification: false,
+          flags: const [],
+          origin: Origin.auto,
+          confidence: 0.9,
+          spec: TyreSpec(
+            raw: '205/55R16',
+            normalized: '205/55 R16',
+            widthMm: 205,
+            aspectRatio: 55,
+            rimIn: 16,
+          ),
+        ),
+        tread: base.tread,
+      );
+      await t.pumpWidget(_wrap(TyreCard(tyre: tyre)));
+      expect(find.text(Strings.posFlShort), findsOneWidget);
+      expect(find.text('205/55 R16'), findsOneWidget);
+      expect(find.byKey(const Key('tyreCodeBreakdown')), findsNothing);
+      await t.tap(find.byKey(const Key('tyreToggle-FL')));
+      await t.pumpAndSettle();
+      expect(find.byKey(const Key('tyreCodeBreakdown')), findsOneWidget);
+      await t.tap(find.byKey(const Key('tyreToggle-FL')));
+      await t.pumpAndSettle();
+      expect(find.byKey(const Key('tyreCodeBreakdown')), findsNothing);
+    },
+  );
+
+  testWidgets(
+    'a row that needs action shows "Medida sin leer" and an inline fix',
+    (t) async {
+      var taps = 0;
+      await t.pumpWidget(
+        _wrap(TyreCard(tyre: _tyre('FL'), onEnterTyreCode: () => taps++)),
+      );
+      final size = t.widget<Text>(find.byKey(const Key('sizeNotRead')));
+      expect(size.data, Strings.sizeUnread);
+      expect(size.style?.color, RodiColors.changeInk);
+      // The fix box holds the reason and the action; no need to open the row.
+      await t.tap(find.byKey(const Key('enterTyreCode')));
+      expect(taps, 1);
+    },
+  );
 }

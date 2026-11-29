@@ -107,8 +107,10 @@ void main() {
     expect(map.wheels[TyrePosition.fr]?.sidewall, ShotMark.empty);
     expect(find.text('1 de 4 neumáticos completos'), findsOneWidget);
     expect(find.byKey(const Key('tyre-FL')), findsOneWidget);
-    // Degraded input: tyres without results show a placeholder, not a crash.
-    expect(find.byKey(const Key('sidewall-pending-text')), findsNothing);
+    // Degraded input: tyres without results and without a photo say so and offer manual entry, no crash.
+    expect(find.byKey(const Key('sidewall-pending-text')), findsWidgets);
+    expect(find.byKey(const Key('sidewall-manual')), findsWidgets);
+    expect(find.byKey(const Key('tyreToggle-FL')), findsOneWidget);
     controller.dispose();
   });
 }

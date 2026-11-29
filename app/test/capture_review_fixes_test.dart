@@ -6,10 +6,12 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:rodi_vision/main.dart';
+import 'package:rodi_vision/src/api/api_client.dart';
 import 'package:rodi_vision/src/screens/capture_screen.dart';
 import 'package:rodi_vision/src/state/inspection_controller.dart';
 import 'package:rodi_vision/src/state/upload_queue.dart';
 
+import 'fakes/capture_helpers.dart';
 import 'fakes/fake_capture_service.dart';
 import 'fakes/fake_queue_store.dart';
 import 'fakes/fake_rodi_api.dart';
@@ -106,13 +108,7 @@ void main() {
     controller.dispose();
   }
 
-  Future<void> shootAll(WidgetTester tester) async {
-    for (var i = 0; i < 8; i++) {
-      await tester.tap(find.byKey(const Key('shutter')));
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 50));
-    }
-  }
+  Future<void> shootAll(WidgetTester tester) => takeAllPhotos(tester);
 
   Future<void> background(WidgetTester tester) async {
     final b = tester.binding;
@@ -216,7 +212,7 @@ void main() {
     await tester.tap(find.byKey(const Key('video-cut-repeat')));
     await tester.pumpAndSettle();
     expect(finished, 0);
-    expect(find.text('Empezar a grabar'), findsOneWidget);
+    expect(find.byTooltip('Empezar a grabar'), findsOneWidget);
     await settleQueue(tester);
   });
 
@@ -230,7 +226,7 @@ void main() {
     await tester.pump();
     await tester.pump();
     expect(find.text(Strings.micDeniedForVideo), findsOneWidget);
-    expect(find.text('Empezar a grabar'), findsOneWidget);
+    expect(find.byTooltip('Empezar a grabar'), findsOneWidget);
     expect(finished, 0);
     expect(tester.takeException(), isNull);
     await settleQueue(tester);
@@ -251,7 +247,7 @@ void main() {
       find.text('No se ha podido grabar el vídeo. Inténtalo de nuevo.'),
       findsOneWidget,
     );
-    expect(find.text('Empezar a grabar'), findsOneWidget);
+    expect(find.byTooltip('Empezar a grabar'), findsOneWidget);
     expect(finished, 0);
     expect(tester.takeException(), isNull);
     await settleQueue(tester);
@@ -281,16 +277,24 @@ void main() {
     },
   );
 
-  testWidgets('upload chips use short Spanish labels, not wire codes', (
-    tester,
-  ) async {
-    await pumpScreen(tester);
-    await tester.tap(find.byKey(const Key('shutter')));
-    await tester.pump(const Duration(milliseconds: 50));
-    expect(find.textContaining('DI · Flanco'), findsOneWidget);
-    expect(find.textContaining('FL'), findsNothing);
-    await settleQueue(tester);
-  });
+  testWidgets(
+    'a failed upload chip uses short Spanish labels, not wire codes',
+    (tester) async {
+      await pumpScreen(tester);
+      api.failNext([
+        const ApiException(
+          '415',
+          code: 'unsupported_media_type',
+          statusCode: 415,
+        ),
+      ]);
+      await tester.tap(find.byKey(const Key('shutter')));
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(find.textContaining('DI · Flanco'), findsOneWidget);
+      expect(find.textContaining('FL'), findsNothing);
+      await settleQueue(tester);
+    },
+  );
 
   testWidgets(
     '"Empezar" with an inspection in progress asks before wiping it',

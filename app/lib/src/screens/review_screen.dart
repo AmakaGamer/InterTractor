@@ -1,17 +1,20 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../api/api_client.dart';
-import '../api/rodi_api.dart' show TyreShotKind;
+import '../api/rodi_api.dart' show RodiApi, TyreShotKind;
 import '../l10n/strings.dart';
 import '../models/models.dart';
 import '../state/inspection_controller.dart';
 import '../state/queue_store.dart';
 import '../theme/rodi_theme.dart';
-import '../widgets/fade_swap.dart';
 import '../widgets/car_tyre_map.dart';
 import '../widgets/damage_tile.dart';
+import '../widgets/fade_swap.dart';
 import '../widgets/manual_entry_sheets.dart';
 import '../widgets/tyre_card.dart';
+import '../widgets/tyre_loader.dart';
+import '../widgets/upload_badge.dart';
 
 /// Tyre order on screen (the backend already sorts, but the app does not rely on it).
 const List<TyrePosition> reviewTyreOrder = [
@@ -36,6 +39,35 @@ ShotMark reviewShotMark({
   };
 }
 
+/// Real fraction (0..1) of the work the queue has finished, for the loading view; null with nothing queued.
+/// Waiting counts 0, uploading a quarter, processing half plus the job's own progress, done/failed all of it.
+@visibleForTesting
+double? reviewProgress(Iterable<QueueItem> items) {
+  final list = items.toList();
+  if (list.isEmpty) return null;
+  var sum = 0.0;
+  for (final i in list) {
+    sum += switch (i.state) {
+      UploadState.waiting => 0,
+      UploadState.uploading => 0.25,
+      UploadState.processing => 0.5 + 0.5 * (i.progress ?? 0).clamp(0.0, 1.0),
+      UploadState.done || UploadState.failed => 1,
+    };
+  }
+  return (sum / list.length).clamp(0.0, 1.0);
+}
+
+/// Step of [Strings.loadingSteps] in progress: the first while anything is still being sent, then one per
+/// quarter of the overall progress.
+@visibleForTesting
+int reviewLoadingStep(Iterable<QueueItem> items, double? progress) {
+  final sending = items.any(
+    (i) => i.state == UploadState.waiting || i.state == UploadState.uploading,
+  );
+  if (sending || progress == null) return 0;
+  return (1 + (progress * 4).floor()).clamp(1, Strings.loadingSteps.length - 1);
+}
+
 /// Step 4 of the flow: results per tyre, damage list, manual fixes, and "Finalizar".
 /// Listens to the controller, so results appear as the queue finishes jobs.
 class ReviewScreen extends StatefulWidget {
@@ -55,7 +87,7 @@ class ReviewScreen extends StatefulWidget {
   /// Shortcut to the intake sheet; shown once a usable walk-around result exists.
   final VoidCallback? onOpenIntake;
 
-  /// Opens the check-in vs check-out comparison; null hides the button.
+  /// Opens the check-in vs check-out comparison; null hides the link.
   final VoidCallback? onCompare;
 
   @override
@@ -180,6 +212,7 @@ class _ReviewScreenState extends State<ReviewScreen> {
   Future<void> _decide(DamageItem damage, ReviewDecision decision) async {
     final id = _c.inspectionId;
     if (id == null) return;
+    HapticFeedback.selectionClick();
     final previous = _decisions[damage.damageId];
     setState(() => _decisions[damage.damageId] = decision);
     try {
@@ -195,6 +228,22 @@ class _ReviewScreenState extends State<ReviewScreen> {
       });
       _snack(Strings.damageUpdateFailed);
     }
+  }
+
+  Widget _photoFor(DamageItem d) {
+    final id = _c.inspectionId;
+    final ev = d.evidence.firstOrNull;
+    final ref = ev == null
+        ? null
+        : (ev.cropRef?.isNotEmpty ?? false)
+        ? ev.cropRef
+        : (ev.frameRef.isEmpty ? null : ev.frameRef);
+    return _DamagePhoto(
+      key: Key('damagePhoto-${d.damageId}'),
+      api: id == null ? null : _c.api,
+      inspectionId: id,
+      ref: ref,
+    );
   }
 
   // ---- build --------------------------------------------------------------------------------------------
@@ -238,104 +287,138 @@ class _ReviewScreenState extends State<ReviewScreen> {
                       d.status == DamageStatus.pendingVerification,
                 )
                 .length;
-        return Scaffold(
-          appBar: AppBar(title: const Text(Strings.reviewTitle)),
-          body: ListView(
-            padding: const EdgeInsets.all(RodiSpace.l),
-            children: [
-              _SummaryCard(
-                wheels: _wheelMarks(tyres),
-                complete: tyres.where(_tyreComplete).length,
-                toVerify: toVerify,
+        // Nothing to show yet and nothing broken: the wheel loader instead of rows of placeholders.
+        final nothingYet =
+            tyres.every((t) => t.sidewall == null && t.tread == null) &&
+            inspection?.walkaround == null;
+        final loading = nothingYet && failed == 0 && inFlight > 0;
+        final walkaroundUsable =
+            inspection?.walkaround != null &&
+            !inspection!.walkaround!.status.needsManualEntry;
+        final progress = reviewProgress(items);
+
+        final Widget body = loading
+            ? TyreLoadingView(
+                key: const Key('reviewLoading'),
+                title: Strings.loadingTitle,
+                steps: Strings.loadingSteps,
+                currentStep: reviewLoadingStep(items, progress),
+                progress: progress,
+              )
+            : _content(
+                context,
+                inspection: inspection,
+                tyres: tyres,
+                damages: damages,
+                items: items,
                 inFlight: inFlight,
                 failed: failed,
+                toVerify: toVerify,
+                walkaroundUsable: walkaroundUsable,
+              );
+
+        return Scaffold(
+          appBar: AppBar(
+            title: const Text(Strings.reviewTitle),
+            actions: [
+              Padding(
+                padding: const EdgeInsets.only(right: RodiSpace.l),
+                child: Center(
+                  child: UploadSummaryChip(failed: failed, inFlight: inFlight),
+                ),
               ),
-              const SizedBox(height: RodiSpace.m),
-              ReviewNextStep(failed: failed, inFlight: inFlight, toVerify: toVerify),
-              const SizedBox(height: RodiSpace.m),
-              for (final t in tyres) ...[
-                TyreCard(
-                  key: Key('tyre-${t.position.wire}'),
-                  tyre: t,
-                  sidewallPending: _pending(t.position, TyreShotKind.sidewall),
-                  treadPending: _pending(t.position, TyreShotKind.tread),
-                  onEnterTyreCode: () => _enterTyreCode(t.position),
-                  onEnterDepths: () => _enterDepths(t.position),
-                ),
-                const SizedBox(height: RodiSpace.m),
-              ],
-              const SizedBox(height: RodiSpace.s),
-              _walkaroundSection(
-                context,
-                inspection?.walkaround,
-                damages,
-                items,
-              ),
-              if (widget.onOpenIntake != null &&
-                  inspection?.walkaround != null &&
-                  !inspection!.walkaround!.status.needsManualEntry)
-                Padding(
-                  padding: const EdgeInsets.only(top: RodiSpace.m),
-                  child: OutlinedButton.icon(
-                    key: const Key('openIntake'),
-                    onPressed: widget.onOpenIntake,
-                    icon: const Icon(Icons.assignment_outlined),
-                    label: const Text(Strings.reviewOpenIntake),
-                  ),
-                ),
-              if (widget.onCompare != null &&
-                  inspection?.walkaround != null &&
-                  !inspection!.walkaround!.status.needsManualEntry)
-                Padding(
-                  padding: const EdgeInsets.only(top: RodiSpace.s),
-                  child: OutlinedButton.icon(
-                    key: const Key('openDiff'),
-                    onPressed: widget.onCompare,
-                    icon: const Icon(Icons.compare_arrows_rounded),
-                    label: const Text(Strings.diffOpen),
-                  ),
-                ),
-              const SizedBox(height: 80),
             ],
           ),
-          bottomNavigationBar: SafeArea(
-            child: Padding(
-              padding: const EdgeInsets.all(RodiSpace.l),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  if (blocked)
-                    Padding(
-                      padding: const EdgeInsets.only(bottom: RodiSpace.s),
-                      child: Text(
-                        Strings.uploadsPending,
-                        key: const Key('pendingWarning'),
-                        style: Theme.of(context).textTheme.bodySmall,
-                      ),
-                    )
-                  else if (videoInFlight)
-                    Padding(
-                      padding: const EdgeInsets.only(bottom: RodiSpace.s),
-                      child: Text(
-                        Strings.videoStillProcessing,
-                        key: const Key('videoPendingWarning'),
-                        style: Theme.of(context).textTheme.bodySmall,
-                      ),
-                    ),
-                  SizedBox(
-                    width: double.infinity,
-                    child: FilledButton(
-                      key: const Key('finalize'),
-                      onPressed: blocked ? null : widget.onFinalize,
-                      child: const Text(Strings.finalize),
-                    ),
-                  ),
-                ],
-              ),
-            ),
+          body: AnimatedSwitcher(
+            duration: RodiMotion.of(context, RodiMotion.base),
+            switchInCurve: RodiMotion.curve,
+            child: KeyedSubtree(key: ValueKey(loading), child: body),
           ),
+          bottomNavigationBar: loading
+              ? null
+              : _ActionBar(
+                  blocked: blocked,
+                  videoInFlight: videoInFlight,
+                  onFinalize: () {
+                    HapticFeedback.mediumImpact();
+                    widget.onFinalize();
+                  },
+                  onOpenIntake: walkaroundUsable ? widget.onOpenIntake : null,
+                ),
         );
       },
+    );
+  }
+
+  Widget _content(
+    BuildContext context, {
+    required Inspection? inspection,
+    required List<TyreInspection> tyres,
+    required List<DamageItem> damages,
+    required List<QueueItem> items,
+    required int inFlight,
+    required int failed,
+    required int toVerify,
+    required bool walkaroundUsable,
+  }) {
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(
+        RodiSpace.l,
+        RodiSpace.s,
+        RodiSpace.l,
+        RodiSpace.xl,
+      ),
+      children: [
+        ReviewNextStep(failed: failed, inFlight: inFlight, toVerify: toVerify),
+        const SizedBox(height: RodiSpace.l),
+        _SectionHeader(
+          title: Strings.reportSectionTyres,
+          trailing: Semantics(
+            label: Strings.reviewCarMapLabel,
+            child: CarTyreMap(
+              key: const Key('reviewCarMap'),
+              dark: false,
+              wheels: _wheelMarks(tyres),
+              height: 72,
+            ),
+          ),
+          sub: FadeSwap(
+            value: tyres.where(_tyreComplete).length,
+            slide: const Offset(0, 0.2),
+            child: Text(
+              Strings.tyresComplete(tyres.where(_tyreComplete).length),
+              key: const Key('summaryTyres'),
+              style: Theme.of(
+                context,
+              ).textTheme.bodyMedium?.copyWith(fontFeatures: tabularFigures),
+            ),
+          ),
+        ),
+        for (final t in tyres) ...[
+          TyreCard(
+            key: Key('tyre-${t.position.wire}'),
+            tyre: t,
+            sidewallPending: _pending(t.position, TyreShotKind.sidewall),
+            treadPending: _pending(t.position, TyreShotKind.tread),
+            onEnterTyreCode: () => _enterTyreCode(t.position),
+            onEnterDepths: () => _enterDepths(t.position),
+          ),
+          const SizedBox(height: RodiSpace.s),
+        ],
+        const SizedBox(height: RodiSpace.m),
+        _walkaroundSection(context, inspection?.walkaround, damages, items),
+        if (widget.onCompare != null && walkaroundUsable)
+          Padding(
+            padding: const EdgeInsets.only(top: RodiSpace.l),
+            child: _LinkCard(
+              key: const Key('openDiff'),
+              icon: Icons.compare_arrows_rounded,
+              title: Strings.diffLinkTitle,
+              subtitle: Strings.diffLinkSub,
+              onTap: widget.onCompare!,
+            ),
+          ),
+      ],
     );
   }
 
@@ -346,168 +429,403 @@ class _ReviewScreenState extends State<ReviewScreen> {
     List<QueueItem> items,
   ) {
     final video = items.where((i) => i.isVideo).lastOrNull;
-    final title = Padding(
-      padding: const EdgeInsets.symmetric(vertical: RodiSpace.s),
-      child: Text(
-        Strings.walkaroundSection,
-        style: Theme.of(context).textTheme.titleLarge,
-      ),
+    final text = Theme.of(context).textTheme;
+    final header = _SectionHeader(
+      title: Strings.bodyworkSection,
+      sub: Text(Strings.bodyworkSub, style: text.bodyMedium),
     );
     if (walkaround != null && !walkaround.status.needsManualEntry) {
       return Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          title,
+          header,
           if (damages.isEmpty)
-            Row(
-              children: [
-                const Icon(Icons.check_circle, size: 20, color: RodiColors.ok),
-                const SizedBox(width: RodiSpace.s),
-                Text(
-                  Strings.noDamagesFound,
-                  key: const Key('noDamages'),
-                  style: Theme.of(context).textTheme.bodyLarge,
-                ),
-              ],
+            Container(
+              padding: const EdgeInsets.all(RodiSpace.l),
+              decoration: BoxDecoration(
+                color: RodiColors.okSoft,
+                borderRadius: BorderRadius.circular(RodiRadius.m),
+              ),
+              child: Row(
+                children: [
+                  const Icon(Icons.check_circle_rounded, color: RodiColors.ok),
+                  const SizedBox(width: RodiSpace.m),
+                  Expanded(
+                    child: Text(
+                      Strings.noDamagesFound,
+                      key: const Key('noDamages'),
+                      style: text.titleSmall,
+                    ),
+                  ),
+                ],
+              ),
             )
           else
             for (final d in damages) ...[
               DamageTile(
                 key: Key('damage-${d.damageId}'),
                 damage: d,
+                photo: _photoFor(d),
                 onConfirm: () => _decide(d, ReviewDecision.accepted),
                 onReject: () => _decide(d, ReviewDecision.rejected),
               ),
-              const SizedBox(height: RodiSpace.m),
+              const SizedBox(height: RodiSpace.s),
             ],
         ],
       );
     }
-    final (IconData icon, String text, bool manual) = switch (video?.state) {
+    final (IconData icon, String message, bool manual) = switch (video?.state) {
       _ when walkaround != null => (
-        Icons.error,
+        Icons.error_rounded,
         walkaround.reason ?? Strings.videoFailedUpload,
         true,
       ),
-      null => (Icons.videocam_off, Strings.videoNotRecorded, true),
-      UploadState.failed => (Icons.error, Strings.videoFailedUpload, true),
-      _ => (Icons.hourglass_top, Strings.videoProcessing, false),
+      null => (Icons.videocam_off_rounded, Strings.videoNotRecorded, true),
+      UploadState.failed => (
+        Icons.error_rounded,
+        Strings.videoFailedUpload,
+        true,
+      ),
+      _ => (Icons.hourglass_top_rounded, Strings.videoProcessing, false),
     };
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        title,
-        Row(
-          children: [
-            Icon(icon, size: 20, color: RodiColors.steel),
-            const SizedBox(width: RodiSpace.s),
-            Expanded(child: Text(text, key: const Key('walkaroundStatus'))),
-          ],
+        header,
+        Card(
+          child: Padding(
+            padding: const EdgeInsets.all(RodiSpace.l),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Icon(icon, size: 22, color: RodiColors.graphite),
+                    const SizedBox(width: RodiSpace.m),
+                    Expanded(
+                      child: Text(
+                        message,
+                        key: const Key('walkaroundStatus'),
+                        style: text.titleSmall,
+                      ),
+                    ),
+                  ],
+                ),
+                if (video?.state == UploadState.failed)
+                  Padding(
+                    padding: const EdgeInsets.only(top: RodiSpace.m),
+                    child: FilledButton.icon(
+                      key: const Key('video-retry'),
+                      onPressed: () => _c.queue.retry(video!.id),
+                      icon: const Icon(Icons.refresh_rounded, size: 18),
+                      label: const Text(Strings.retry),
+                      style: smallPrimaryStyle(context),
+                    ),
+                  ),
+                if (manual)
+                  Padding(
+                    padding: const EdgeInsets.only(top: RodiSpace.s),
+                    child: Text(
+                      Strings.walkaroundManualNote,
+                      style: text.bodySmall,
+                    ),
+                  ),
+              ],
+            ),
+          ),
         ),
-        if (video?.state == UploadState.failed)
-          Padding(
-            padding: const EdgeInsets.only(top: RodiSpace.s),
-            child: OutlinedButton.icon(
-              key: const Key('video-retry'),
-              onPressed: () => _c.queue.retry(video!.id),
-              icon: const Icon(Icons.refresh),
-              label: const Text(Strings.retry),
-              style: OutlinedButton.styleFrom(minimumSize: const Size(48, 48)),
-            ),
-          ),
-        if (manual)
-          Padding(
-            padding: const EdgeInsets.only(top: RodiSpace.s),
-            child: Text(
-              Strings.walkaroundManualNote,
-              style: Theme.of(context).textTheme.bodySmall,
-            ),
-          ),
       ],
     );
   }
 }
 
-class _SummaryCard extends StatelessWidget {
-  const _SummaryCard({
-    required this.wheels,
-    required this.complete,
-    required this.toVerify,
-    required this.inFlight,
-    required this.failed,
+/// Section heading (w800) with a quieter line under it.
+class _SectionHeader extends StatelessWidget {
+  const _SectionHeader({required this.title, required this.sub, this.trailing});
+
+  final String title;
+  final Widget sub;
+  final Widget? trailing;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.only(bottom: RodiSpace.m),
+    child: Row(
+      crossAxisAlignment: CrossAxisAlignment.center,
+      children: [
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(title, style: Theme.of(context).textTheme.headlineSmall),
+              const SizedBox(height: RodiSpace.xs),
+              sub,
+            ],
+          ),
+        ),
+        if (trailing != null) ...[
+          const SizedBox(width: RodiSpace.m),
+          trailing!,
+        ],
+      ],
+    ),
+  );
+}
+
+/// Evidence photo of a damage, loaded once through the scoped artifacts route. Any failure (or no evidence)
+/// shows a calm placeholder, never an error.
+class _DamagePhoto extends StatefulWidget {
+  const _DamagePhoto({
+    super.key,
+    required this.api,
+    required this.inspectionId,
+    required this.ref,
   });
 
-  final Map<TyrePosition, WheelStatus> wheels;
-  final int complete;
-  final int toVerify;
-  final int inFlight;
-  final int failed;
+  final RodiApi? api;
+  final String? inspectionId;
+  final String? ref;
+
+  @override
+  State<_DamagePhoto> createState() => _DamagePhotoState();
+}
+
+class _DamagePhotoState extends State<_DamagePhoto> {
+  Future<Uint8List?>? _future;
+
+  @override
+  void initState() {
+    super.initState();
+    final ref = widget.ref;
+    final id = widget.inspectionId;
+    if (ref != null && id != null && widget.api != null) {
+      _future = _fetch(id, ref);
+    }
+  }
+
+  Future<Uint8List?> _fetch(String id, String ref) async {
+    try {
+      return await widget.api!.getArtifact(id, ref);
+    } on Object {
+      return null;
+    }
+  }
+
+  Widget _placeholder() => Semantics(
+    label: Strings.photoMissing,
+    child: Container(
+      key: const Key('damagePhotoPlaceholder'),
+      width: damagePhotoSize,
+      height: damagePhotoSize,
+      decoration: BoxDecoration(
+        color: RodiColors.mist,
+        borderRadius: BorderRadius.circular(RodiRadius.s),
+      ),
+      alignment: Alignment.center,
+      child: const Icon(
+        Icons.image_not_supported_outlined,
+        color: RodiColors.steel,
+      ),
+    ),
+  );
+
+  @override
+  Widget build(BuildContext context) {
+    final future = _future;
+    if (future == null) return _placeholder();
+    return FutureBuilder<Uint8List?>(
+      future: future,
+      builder: (context, snap) {
+        final bytes = snap.data;
+        final done = snap.connectionState == ConnectionState.done;
+        final Widget child = !done
+            ? Container(
+                key: const Key('damagePhotoLoading'),
+                width: damagePhotoSize,
+                height: damagePhotoSize,
+                decoration: BoxDecoration(
+                  color: RodiColors.mist,
+                  borderRadius: BorderRadius.circular(RodiRadius.s),
+                ),
+              )
+            : (bytes == null || bytes.isEmpty)
+            ? _placeholder()
+            : ClipRRect(
+                borderRadius: BorderRadius.circular(RodiRadius.s),
+                child: Image.memory(
+                  bytes,
+                  key: const Key('damagePhotoImage'),
+                  width: damagePhotoSize,
+                  height: damagePhotoSize,
+                  fit: BoxFit.cover,
+                  errorBuilder: (_, _, _) => _placeholder(),
+                ),
+              );
+        return AnimatedSwitcher(
+          duration: RodiMotion.of(context, RodiMotion.base),
+          child: child,
+        );
+      },
+    );
+  }
+}
+
+/// Card-shaped link with a dark square icon (yellow glyph), a title, a line of context and a chevron.
+class _LinkCard extends StatelessWidget {
+  const _LinkCard({
+    super.key,
+    required this.icon,
+    required this.title,
+    required this.subtitle,
+    required this.onTap,
+  });
+
+  final IconData icon;
+  final String title;
+  final String subtitle;
+  final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
     final text = Theme.of(context).textTheme;
     return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(RodiSpace.l),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.center,
-          children: [
-            Semantics(
-              label: Strings.reviewCarMapLabel,
-              child: CarTyreMap(
-                key: const Key('reviewCarMap'),
-                dark: false,
-                wheels: wheels,
-                height: 128,
-              ),
-            ),
-            const SizedBox(width: RodiSpace.l),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  AnimatedDefaultTextStyle(
-                    duration: RodiMotion.of(context, RodiMotion.base),
-                    style: text.titleMedium!.copyWith(
-                      fontFeatures: tabularFigures,
-                    ),
-                    child: Text(
-                      Strings.tyresComplete(complete),
-                      key: const Key('summaryTyres'),
-                    ),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onTap,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 64),
+          child: Padding(
+            padding: const EdgeInsets.all(RodiSpace.m + 2),
+            child: Row(
+              children: [
+                Container(
+                  width: 40,
+                  height: 40,
+                  decoration: BoxDecoration(
+                    color: RodiColors.ink,
+                    borderRadius: BorderRadius.circular(RodiRadius.s),
                   ),
-                  const SizedBox(height: RodiSpace.xs),
-                  Text(
-                    Strings.toVerify(toVerify),
-                    key: const Key('summaryVerify'),
-                    style: text.bodyMedium,
+                  child: Icon(icon, color: RodiColors.yellow, size: 22),
+                ),
+                const SizedBox(width: RodiSpace.m),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(title, style: text.titleMedium),
+                      Text(subtitle, style: text.bodySmall),
+                    ],
                   ),
-                  if (inFlight > 0)
-                    Text(
-                      Strings.uploadsInFlight(inFlight),
-                      key: const Key('summaryPending'),
-                      style: text.bodySmall,
-                    ),
-                  if (failed > 0)
-                    Text(
-                      Strings.uploadsFailed(failed),
-                      key: const Key('summaryFailed'),
-                      style: text.bodyMedium?.copyWith(
-                        color: RodiColors.danger,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                ],
-              ),
+                ),
+                const Icon(
+                  Icons.chevron_right_rounded,
+                  color: RodiColors.steel,
+                ),
+              ],
             ),
-          ],
+          ),
         ),
       ),
     );
   }
 }
 
-/// One line that always says what to do next on the review screen (failed > processing > to check > done).
+/// Bottom bar: the sheet shortcut (secondary) and "Finalizar y ver informe" (primary), with the reason when
+/// finalising has to wait.
+class _ActionBar extends StatelessWidget {
+  const _ActionBar({
+    required this.blocked,
+    required this.videoInFlight,
+    required this.onFinalize,
+    required this.onOpenIntake,
+  });
+
+  final bool blocked;
+  final bool videoInFlight;
+  final VoidCallback onFinalize;
+  final VoidCallback? onOpenIntake;
+
+  @override
+  Widget build(BuildContext context) {
+    final text = Theme.of(context).textTheme;
+    final warning = blocked
+        ? const (Key('pendingWarning'), Strings.uploadsPending)
+        : videoInFlight
+        ? const (Key('videoPendingWarning'), Strings.videoStillProcessing)
+        : null;
+    return Material(
+      color: RodiColors.white,
+      child: DecoratedBox(
+        decoration: const BoxDecoration(
+          border: Border(top: BorderSide(color: RodiColors.line)),
+        ),
+        child: SafeArea(
+          top: false,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(
+              RodiSpace.l,
+              RodiSpace.m,
+              RodiSpace.l,
+              RodiSpace.m,
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (warning != null)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: RodiSpace.s),
+                    child: Text(
+                      warning.$2,
+                      key: warning.$1,
+                      style: text.bodySmall,
+                    ),
+                  ),
+                Row(
+                  children: [
+                    if (onOpenIntake != null) ...[
+                      OutlinedButton.icon(
+                        key: const Key('openIntake'),
+                        onPressed: onOpenIntake,
+                        icon: const Icon(Icons.assignment_outlined, size: 20),
+                        label: const Text(Strings.reviewSheetShort),
+                        style: OutlinedButton.styleFrom(
+                          backgroundColor: RodiColors.mist,
+                          side: BorderSide.none,
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: RodiSpace.l,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: RodiSpace.s),
+                    ],
+                    Expanded(
+                      child: FilledButton(
+                        key: const Key('finalize'),
+                        onPressed: blocked ? null : onFinalize,
+                        style: FilledButton.styleFrom(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: RodiSpace.m,
+                          ),
+                        ),
+                        child: const FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: Text(Strings.finalizeAndReport, maxLines: 1),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// One banner that always says what to do next on the review screen (failed > processing > to check > done).
+/// It holds exactly one `Text` (the instruction); the icon and the tint carry the state.
 class ReviewNextStep extends StatelessWidget {
   const ReviewNextStep({
     super.key,
@@ -522,13 +840,37 @@ class ReviewNextStep extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final (icon, color, message) = failed > 0
-        ? (Icons.error_rounded, RodiColors.danger, Strings.nextFailed)
+    final (icon, bg, fg, iconColor, message) = failed > 0
+        ? (
+            Icons.error_rounded,
+            RodiColors.illegalSoft,
+            RodiColors.ink,
+            RodiColors.illegal,
+            Strings.nextFailed,
+          )
         : inFlight > 0
-        ? (Icons.hourglass_top_rounded, RodiColors.unknown, Strings.nextProcessing)
+        ? (
+            Icons.hourglass_top_rounded,
+            RodiColors.mist,
+            RodiColors.ink,
+            RodiColors.graphite,
+            Strings.nextProcessing,
+          )
         : toVerify > 0
-        ? (Icons.touch_app_rounded, RodiColors.change, Strings.nextVerify(toVerify))
-        : (Icons.check_circle_rounded, RodiColors.ok, Strings.nextDone);
+        ? (
+            Icons.warning_amber_rounded,
+            RodiColors.changeSoft,
+            RodiColors.changeInk,
+            RodiColors.changeInk,
+            Strings.nextVerify(toVerify),
+          )
+        : (
+            Icons.check_circle_rounded,
+            RodiColors.okSoft,
+            RodiColors.ink,
+            RodiColors.ok,
+            Strings.nextDone,
+          );
     return FadeSwap(
       value: message,
       slide: const Offset(0, 0.2),
@@ -536,16 +878,23 @@ class ReviewNextStep extends StatelessWidget {
         key: const Key('review-hint'),
         padding: const EdgeInsets.all(RodiSpace.m),
         decoration: BoxDecoration(
-          color: color.withValues(alpha: 0.1),
-          borderRadius: BorderRadius.circular(RodiRadius.m),
-          border: Border.all(color: color.withValues(alpha: 0.5)),
+          color: bg,
+          borderRadius: BorderRadius.circular(RodiRadius.s + 2),
         ),
         child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Icon(icon, color: color),
+            Icon(icon, color: iconColor, size: 22),
             const SizedBox(width: RodiSpace.m),
             Expanded(
-              child: Text(message, style: Theme.of(context).textTheme.titleSmall),
+              child: Text(
+                message,
+                style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                  color: fg,
+                  fontWeight: FontWeight.w600,
+                  height: 1.35,
+                ),
+              ),
             ),
           ],
         ),

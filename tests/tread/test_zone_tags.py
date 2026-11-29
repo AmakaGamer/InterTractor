@@ -142,6 +142,20 @@ def test_untagged_photo_is_guessed_and_low_confidence(tmp_path: Path, fake_pipel
     assert result.needs_verification
 
 
+def test_several_untagged_photos_stay_low_confidence_after_combining(
+    tmp_path: Path, fake_pipeline: list
+) -> None:
+    # Three untagged photos all land on the guessed zone. The combiner picks
+    # the best per-photo candidate; it must not re-derive the status back to OK
+    # just because the uncertainty is low -- the zone itself was guessed.
+    paths = _photos(tmp_path, "a_1.jpg", "b_2.jpg", "c_3.jpg")
+    result = measure_tread(paths, element_id="t")
+    guessed = _by_zone(result)[_GUESSED_ZONE]
+    assert guessed.measured
+    assert guessed.status is Status.LOW_CONFIDENCE
+    assert any(f.field == "zone" for f in guessed.flags)
+
+
 def test_wrong_length_zones_are_ignored_with_flag(tmp_path: Path, fake_pipeline: list) -> None:
     paths = _photos(tmp_path, "a_inner.jpg", "b.jpg")
     result = measure_tread(paths, element_id="t", zones=[TreadZone.OUTER])

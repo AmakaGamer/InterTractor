@@ -496,8 +496,16 @@ Template:
 - **Alternatives:** no circle when unsure (D-041, rejected by the user); a wider "approximate" ring (would need a contract field to tell the PDF/app; not now).
 - **Impact:** **A:** review; **C:** the PDF "Ubicación exacta sin confirmar" caption now only appears for results without a box (mocks/legacy). Unsure circles are not visually distinguished yet.
 
-## D-043 · L3: every tread photo carries its zone end to end (`zones=`); zoned `testset/l3/` layout
-- **When / who:** Sun 2026-11-29 · A (contract, CLI) on B's proposal (drafted as "D-039" before C took that number)
+## D-043 · App UI v2: RODI-branded redesign, camera stays on a step until "Siguiente"
+- **When / who:** Sun 2026-11-29 · C (user decision, design iterated as an HTML mock-up)
+- **Status:** active
+- **Decision:** all app screens restyled (RODI logo bundled with RODI's permission, yellow verdict band, EU plate, tyre map with depth columns, tread cross-section, horizontal damage plan shared by report/intake/diff, spinning tyre loader that fills yellow). Capture: the shutter always adds a photo to the current step and stays; a yellow "Siguiente" button (caption = destination) moves to the next open step or the video; car map with split wheels on top; torch button. No auto-advance, no auto-jump to the video.
+- **Why:** the user found auto-advance unintuitive (pressing the shutter again is the natural way to keep shooting) and the report looked generic.
+- **Alternatives:** keep auto-advance with an "Añadir otra" button (old flow, rejected by the user).
+- **Impact:** **C only** (`app/`). Removed keys: `add-another`, `kind-sidewall`, `kind-tread`, `shot-feedback`, `summaryVerify`. The report fetches inspection + intake best-effort for zones/DOT/damages (no contract change). Tyre-level "Confirmar" would need an API/controller change (not done).
+
+## D-044 · L3: every tread photo carries its zone end to end (`zones=`); zoned `testset/l3/` layout
+- **When / who:** Sun 2026-11-29 · A (contract, CLI) on B's proposal (drafted as "D-039", then "D-043", before C took those numbers)
 - **Status:** active (contract, L3, CLI, API field); the app's 3-shot tread step (C) pending
 - **Decision:**
   1. **Contract (A, additive, `SCHEMA_VERSION` stays `1.0`, no output change):** `TreadMeasurer.__call__` gains
