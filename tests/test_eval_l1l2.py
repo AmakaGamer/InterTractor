@@ -286,3 +286,15 @@ def test_cer_ignores_separators_and_markings_in_pipe_transcription() -> None:
 def test_cer_counts_real_errors_and_missing_segment_per_part() -> None:
     assert ev.cer_edits(["205/55R16 91V", "DOT 1221"], "205/55R16 91Y | DOT 1221") == (1, 19)
     assert ev.cer_edits(["ABCD", "XYZ"], "ABCD | ") == (3, 7)
+
+
+def test_radial_and_tubeless_are_not_scored_as_markings() -> None:
+    assert ev._parse_cell("markings", "RADIAL|TUBELESS", row=2) is None
+    assert ev._parse_cell("markings", "xl|tubeless", row=2) == ("XL",)
+    res = _result(
+        "t",
+        status=Status.LOW_CONFIDENCE,
+        markings=[TyreMarking.RADIAL, TyreMarking.TUBELESS, TyreMarking.M_S],
+        field_confidence={"markings": 0.6},
+    )
+    assert ev.extract_prediction(res)["markings"][0] == ("M+S",)
