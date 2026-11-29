@@ -8,7 +8,7 @@ import 'microphone_permission.dart';
 
 /// Thin wrapper over `camera`: back lens, silent video, JPEG, flash off.
 /// Cannot be exercised in tests; validated by the manual phone checklist.
-class CameraCaptureService implements CaptureService {
+class CameraCaptureService implements CaptureService, TorchCapable {
   CameraCaptureService({MicrophonePermission? microphone})
     : _microphone = microphone ?? const AndroidMicrophonePermission();
 
@@ -26,6 +26,7 @@ class CameraCaptureService implements CaptureService {
   };
 
   CameraController? _controller;
+  bool _torch = false;
   CaptureMode _mode = CaptureMode.photo;
   CaptureMode? _openMode;
   Future<void> _serial = Future<void>.value();
@@ -94,11 +95,43 @@ class CameraCaptureService implements CaptureService {
     final controller = _controller;
     _controller = null;
     _openMode = null;
+    _torch = false;
     await controller?.dispose();
   }
 
+  /// Full-bleed preview: scaled to COVER the screen (no letterbox) so the framing guides line up with it.
   @override
-  Widget preview() => CameraPreview(_ready);
+  Widget preview() {
+    final controller = _ready;
+    final size = controller.value.previewSize;
+    if (size == null) return CameraPreview(controller);
+    return ClipRect(
+      child: FittedBox(
+        fit: BoxFit.cover,
+        child: SizedBox(
+          // previewSize is landscape (sensor); the app is portrait.
+          width: size.height,
+          height: size.width,
+          child: CameraPreview(controller),
+        ),
+      ),
+    );
+  }
+
+  @override
+  bool get torchOn => _torch;
+
+  @override
+  Future<bool> setTorch(bool on) async {
+    try {
+      await _ready.setFlashMode(on ? FlashMode.torch : FlashMode.off);
+      _torch = on;
+    } on Object catch (e) {
+      debugPrint('rodi.camera torch failed: $e');
+      _torch = false;
+    }
+    return _torch;
+  }
 
   @override
   Future<Uint8List> takePhoto() async {

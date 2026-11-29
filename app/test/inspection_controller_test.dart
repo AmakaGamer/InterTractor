@@ -116,6 +116,25 @@ void main() {
     expect((await c.shoot()).isQueued, isTrue);
   });
 
+  test('keepAnyway queues the held photo of a retake for its slot', () async {
+    final c = make(gate: FakeQualityGate(rejectFirst: 1));
+    await c.start();
+    final retake = await c.shoot();
+    expect(retake.slot?.id, 'FL_sidewall');
+    expect(retake.heldJpeg, isNotNull);
+    final item = await c.keepAnyway(retake);
+    expect(item.slotId, 'FL_sidewall');
+    expect(c.queue.items, hasLength(1));
+    expect(c.currentSlot?.id, 'FL_tread');
+  });
+
+  test('keepAnyway refuses an outcome without a held photo', () async {
+    final c = make();
+    await c.start();
+    final queued = await c.shoot();
+    expect(() => c.keepAnyway(queued), throwsStateError);
+  });
+
   test('add another: the slot upload carries every shot (2 files)', () async {
     final c = make();
     await c.start();

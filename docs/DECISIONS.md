@@ -377,3 +377,32 @@ Template:
 - **Why:** before the change the end-to-end pipeline measured 1/17 photos in `data/own/tread/coin_examples` and that single reading was 0.0 mm. Diagnosis: `find_grooves` returned 1-3 grooves per image, often including an edge-x spurious band (x=7, x=8) and sometimes missing the real groove, and when a coin DID match a groove it was frequently a bogus big circle (hand / alloy wheel) rather than the actual 1-euro coin. The coin detector is now reliable (D-032, 17/17 on these photos), so the coin's x-centre IS the groove's x. Taking the topmost bright shoulder row (vs the median of all bright rows) prevents the "bright area is tall so the median lands deep below the rib, giving band > rim_mm and depth clamped to 0" failure mode. After the change on the same 17 photos: 15/17 produce a measurable zone (status `low_confidence`), 2/17 remain `unmeasurable` (coin detected but shoulders have insufficient contrast), 13 non-zero depth readings across the measured zones; `coin_in_groove_05.jpg` now reports 3.5 mm on centre and outer (previously 0.0 mm on centre only), within the "likely 2-5 mm" range the diagnostic indicated for a daily-driver tread. No gauge-calibrated accuracy numbers yet (labels.csv does not have per-zone gauge entries for coin_examples); MAE pending a labelling pass.
 - **Alternatives:** (i) trust the global `find_grooves` output and only use the coin to pick the "correct" groove among its candidates -- fails when `find_grooves` misses the real groove entirely (image 09 of 17). (ii) brightness-weighted centroid of the shoulder rows (soft-argmax) -- tried; collapses to the middle of the search window on near-top-down photos where the whole tread is bright. (iii) raise the coin score floor so only the true coin passes -- scores on real photos overlap with spurious circles (0.51-0.75 range), not separable without more signal. (iv) remove the fallback path entirely -- breaks the "no coin, all unmeasurable" diagnostic the capture UI wants (keep as `REFERENCE_NOT_FOUND` so the receptionist knows to re-shoot with the coin).
 - **Impact:** slot B's L3 pipeline now produces depth numbers end-to-end on real phone photos; the "0.0 mm on one image, nothing on the rest" bottleneck is gone. The `Groove` dataclass and `CoinDetection` contract are unchanged. `rodi/tread/zones.py` is unused on the coin-first path but still consumed by the fallback, so it stays. **Residual issue:** many measurable depths land at the 3.5 mm clamp (coin edge flush with or sunk below the rib surface in the image) -- these photos appear too close to top-down for the visible-rim-band model in `rodi/tread/depth.py`, which assumes an oblique view. Fixing this is the next L3 experiment (either require a shallower camera angle in the capture protocol, or switch the depth formula to work on a top-down shadow/parallax cue).
+
+## D-034 · App design system (RODI palette, Archivo) + guided capture: car map navigation, framing guides, advisory on-phone quality check
+- **When / who:** Sun 2026-11-29 · C
+- **Status:** active (quality thresholds are guesses until measured on our sidewall/tread photos)
+- **Decision:** (1) **Design system** in `app/lib/src/theme/rodi_theme.dart`, spec in `.claude/rules/ui-design-system.md`:
+  RODI colours taken from the challenge slides (yellow `#F6D000` as the only accent, ink `#1F1F22`, graphite
+  `#36373A`, steel `#8E8E93`, mist `#F3F3F4`), traffic-light colours identical to the PDF (`STATE_RGB`), Archivo font
+  (SIL OFL, bundled in `app/assets/fonts/`, no network), spacing/radius/motion tokens, light theme for data screens and
+  dark theme over the camera, an explicit 300 ms fade-and-rise page transition (the SDK default changes between Flutter
+  versions and broke two tests on 3.50). New agent `flutter-ui-engineer` applies it. (2) **Guided capture**: a
+  top-down car (`CarTyreMap`) is the navigation: tap any wheel to shoot it (any order), each wheel shows its two photos
+  (top half flanco, bottom half banda: empty/uploading/done/failed) and pulses twice when it becomes the target; a
+  Flanco/Banda switch; the plan order is still the default and `ShotPlan` is unchanged. A framing guide per shot kind
+  (sidewall arcs / tread frame with INT·CENTRO·EXT) with one instruction line; shutter flash + haptics; torch button
+  (`TorchCapable`, camera LED); full-bleed preview (cover, no letterbox). The video screen shows a ring around the car
+  that fills at 60 s as a pace guide. (3) **Quality check** `LumaQualityGate` (`app/lib/src/capture/luma_quality.dart`):
+  the downscaled JPEG is decoded at 384 px wide; dark = mean < 28 and p95 < 70; glare = > 22 % pixels ≥ 250;
+  blurry = Laplacian variance < 12 in the central 60 %. It **warns, never blocks**: a sheet shows the photo, the cause
+  and the fix, with "Repetir foto" (primary) and "Usar igualmente" (`InspectionController.keepAnyway` queues the same
+  photo, no second shot). An undecodable photo passes (the server measures it again).
+- **Why:** the UI is what the jury touches (20 % usefulness + demo); a car diagram is how a workshop thinks about tyres
+  and lets the receptionist follow their own walking route; black rubber is naturally dark and low-contrast, so a hard
+  gate with guessed thresholds would reject good photos and cost time, while a warning costs one tap.
+- **Alternatives:** keep the linear 8-step list (forces a route around the car); hard reject on blur (false rejects on
+  dark tyres); live blur on the preview stream (needs image streaming, CPU on the phone, more risk before the demo);
+  `google_fonts` package (downloads at run time, fails offline).
+- **Impact:** **B:** the tread guide shows three zones INT/CENTRO/EXT across the frame; tell C if your capture protocol
+  needs another framing (it is one painter in `framing_guide.dart`). **A:** none (same uploads, same slots). Tests:
+  `app/test/luma_quality_test.dart`, `guided_capture_test.dart`. Not yet seen on the real phone.

@@ -5,14 +5,15 @@ import '../api/rodi_api.dart';
 import '../l10n/strings.dart';
 import '../models/models.dart';
 import '../report/sharer.dart';
+import '../theme/rodi_theme.dart';
 
 /// Colour per state (never the only signal: icon and the server's word always accompany it).
 Color reportStateColor(ReportState s) => switch (s) {
-  ReportState.ok => const Color(0xFF2E7D32),
-  ReportState.plan => const Color(0xFF8D6E00),
-  ReportState.change => const Color(0xFFC25400),
-  ReportState.illegal => const Color(0xFFB71C1C),
-  _ => const Color(0xFF616161),
+  ReportState.ok => RodiColors.ok,
+  ReportState.plan => RodiColors.plan,
+  ReportState.change => RodiColors.change,
+  ReportState.illegal => RodiColors.illegal,
+  _ => RodiColors.unknown,
 };
 
 /// Distinct icon per state.
@@ -125,7 +126,12 @@ class _ReportScreenState extends State<ReportScreen> {
         child: Column(
           children: [
             Padding(
-              padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
+              padding: const EdgeInsets.fromLTRB(
+                RodiSpace.xl,
+                RodiSpace.s,
+                RodiSpace.xl,
+                RodiSpace.m,
+              ),
               child: SegmentedButton<ReportLang>(
                 key: const Key('langToggle'),
                 segments: const [
@@ -152,16 +158,20 @@ class _ReportScreenState extends State<ReportScreen> {
 
   Widget _body() {
     if (_loading) {
-      return const Center(
-        key: Key('reportLoading'),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            CircularProgressIndicator(),
-            SizedBox(height: 12),
-            Text(Strings.reportLoading),
-          ],
-        ),
+      return ListView(
+        key: const Key('reportLoading'),
+        physics: const NeverScrollableScrollPhysics(),
+        padding: const EdgeInsets.symmetric(horizontal: RodiSpace.xl),
+        children: [
+          const LinearProgressIndicator(),
+          const SizedBox(height: RodiSpace.l),
+          Text(
+            Strings.reportLoading,
+            style: Theme.of(context).textTheme.bodyMedium,
+          ),
+          const SizedBox(height: RodiSpace.l),
+          for (var i = 0; i < 3; i++) const _PlaceholderCard(),
+        ],
       );
     }
     final report = _report;
@@ -169,21 +179,21 @@ class _ReportScreenState extends State<ReportScreen> {
       return Center(
         key: const Key('reportError'),
         child: Padding(
-          padding: const EdgeInsets.all(24),
+          padding: const EdgeInsets.all(RodiSpace.xl),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              const Icon(Icons.cloud_off, size: 40),
-              const SizedBox(height: 12),
+              const Icon(Icons.cloud_off, size: 40, color: RodiColors.steel),
+              const SizedBox(height: RodiSpace.m),
               Text(
                 _error ?? Strings.errBadResponse,
                 textAlign: TextAlign.center,
               ),
-              const SizedBox(height: 16),
+              const SizedBox(height: RodiSpace.l),
               FilledButton(
                 key: const Key('reportRetry'),
                 onPressed: _load,
-                style: FilledButton.styleFrom(minimumSize: const Size(160, 52)),
+                style: FilledButton.styleFrom(minimumSize: const Size(160, 56)),
                 child: const Text(Strings.retry),
               ),
             ],
@@ -196,7 +206,12 @@ class _ReportScreenState extends State<ReportScreen> {
 
   Widget _actions() {
     return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
+      padding: const EdgeInsets.fromLTRB(
+        RodiSpace.xl,
+        RodiSpace.s,
+        RodiSpace.xl,
+        RodiSpace.l,
+      ),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
@@ -209,11 +224,11 @@ class _ReportScreenState extends State<ReportScreen> {
                 title: const Text(Strings.intakeEntryCard),
                 subtitle: const Text(Strings.intakeEntryHint),
                 trailing: const Icon(Icons.chevron_right),
-                minVerticalPadding: 12,
+                minVerticalPadding: RodiSpace.m,
                 onTap: widget.onOpenIntake,
               ),
             ),
-            const SizedBox(height: 8),
+            const SizedBox(height: RodiSpace.m),
           ],
           FilledButton.icon(
             key: const Key('sharePdf'),
@@ -228,17 +243,11 @@ class _ReportScreenState extends State<ReportScreen> {
             label: Text(
               _sharing ? Strings.reportPreparingPdf : Strings.reportSharePdf,
             ),
-            style: FilledButton.styleFrom(
-              minimumSize: const Size.fromHeight(56),
-            ),
           ),
-          const SizedBox(height: 8),
+          const SizedBox(height: RodiSpace.s),
           OutlinedButton(
             key: const Key('newInspection'),
             onPressed: widget.onNewInspection,
-            style: OutlinedButton.styleFrom(
-              minimumSize: const Size.fromHeight(52),
-            ),
             child: const Text(Strings.reportNewInspection),
           ),
         ],
@@ -258,50 +267,56 @@ class _ReportPreview extends StatelessWidget {
     final plate = report.plate;
     return ListView(
       key: const Key('reportPreview'),
-      padding: const EdgeInsets.symmetric(horizontal: 16),
+      padding: const EdgeInsets.symmetric(horizontal: RodiSpace.xl),
       children: [
-        Text(report.workshopName, style: theme.textTheme.titleMedium),
+        Text(report.workshopName, style: theme.textTheme.labelSmall),
+        const SizedBox(height: RodiSpace.xs),
         Text(report.title, style: theme.textTheme.headlineSmall),
-        const SizedBox(height: 4),
+        const SizedBox(height: RodiSpace.xs),
         Text(
           [
             if (plate != null && plate.isNotEmpty)
               '${report.plateLabel}: $plate',
             '${report.dateLabel}: ${report.dateText}',
           ].join('  ·  '),
+          style: theme.textTheme.bodySmall,
         ),
-        const SizedBox(height: 12),
+        const SizedBox(height: RodiSpace.l),
         if (report.isMock) _MockBanner(text: report.mockBanner),
         Text(report.recommendationTitle, style: theme.textTheme.titleLarge),
-        const SizedBox(height: 8),
+        const SizedBox(height: RodiSpace.m),
         for (final axle in report.axles) _AxleCard(axle: axle),
-        const SizedBox(height: 8),
+        const SizedBox(height: RodiSpace.s),
         for (final tyre in report.tyres) _TyreCard(tyre: tyre),
         if (report.notes.isNotEmpty) ...[
-          const SizedBox(height: 8),
+          const SizedBox(height: RodiSpace.s),
           for (final note in report.notes)
             Padding(
-              padding: const EdgeInsets.only(bottom: 4),
+              padding: const EdgeInsets.only(bottom: RodiSpace.xs),
               child: Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  const Icon(Icons.info_outline, size: 18),
-                  const SizedBox(width: 8),
+                  const Icon(
+                    Icons.info_outline,
+                    size: 18,
+                    color: RodiColors.steel,
+                  ),
+                  const SizedBox(width: RodiSpace.s),
                   Expanded(child: Text(note)),
                 ],
               ),
             ),
         ],
-        const SizedBox(height: 12),
+        const SizedBox(height: RodiSpace.l),
         Text(report.legendTitle, style: theme.textTheme.titleSmall),
         for (final line in report.legend)
           Padding(
-            padding: const EdgeInsets.only(top: 2),
+            padding: const EdgeInsets.only(top: RodiSpace.xs),
             child: Text(line, style: theme.textTheme.bodySmall),
           ),
-        const SizedBox(height: 12),
+        const SizedBox(height: RodiSpace.l),
         Text(report.footer, style: theme.textTheme.bodySmall),
-        const SizedBox(height: 12),
+        const SizedBox(height: RodiSpace.l),
       ],
     );
   }
@@ -316,24 +331,21 @@ class _MockBanner extends StatelessWidget {
   Widget build(BuildContext context) {
     return Container(
       key: const Key('mockBanner'),
-      margin: const EdgeInsets.only(bottom: 12),
-      padding: const EdgeInsets.all(12),
+      margin: const EdgeInsets.only(bottom: RodiSpace.l),
+      padding: const EdgeInsets.all(RodiSpace.m),
       decoration: BoxDecoration(
-        color: const Color(0xFFFFF3CD),
-        border: Border.all(color: const Color(0xFF8D6E00), width: 2),
-        borderRadius: BorderRadius.circular(8),
+        color: RodiColors.yellowSoft,
+        border: Border.all(color: RodiColors.ink, width: 1.5),
+        borderRadius: BorderRadius.circular(RodiRadius.m),
       ),
       child: Row(
         children: [
-          const Icon(Icons.science_outlined, color: Color(0xFF5D4600)),
-          const SizedBox(width: 8),
+          const Icon(Icons.science_outlined, color: RodiColors.ink),
+          const SizedBox(width: RodiSpace.s),
           Expanded(
             child: Text(
               text ?? '',
-              style: const TextStyle(
-                color: Color(0xFF3E2F00),
-                fontWeight: FontWeight.w600,
-              ),
+              style: Theme.of(context).textTheme.titleSmall,
             ),
           ),
         ],
@@ -360,22 +372,25 @@ class _StateBadge extends StatelessWidget {
     final word = label.isEmpty ? Strings.treadUnknown : label;
     return Container(
       key: Key('badge-${state.name}'),
-      padding: EdgeInsets.symmetric(horizontal: large ? 12 : 8, vertical: 4),
+      padding: EdgeInsets.symmetric(
+        horizontal: large ? RodiSpace.m : RodiSpace.s,
+        vertical: RodiSpace.xs,
+      ),
       decoration: BoxDecoration(
         color: color.withValues(alpha: 0.12),
         border: Border.all(color: color, width: 1.5),
-        borderRadius: BorderRadius.circular(20),
+        borderRadius: BorderRadius.circular(RodiRadius.s),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
           Icon(reportStateIcon(state), size: large ? 24 : 18, color: color),
-          const SizedBox(width: 6),
+          const SizedBox(width: RodiSpace.xs + 2),
+          // Ink text: the amber state colour is not readable as text on white.
           Text(
             word,
-            style: TextStyle(
-              color: color,
-              fontWeight: FontWeight.w700,
+            style: Theme.of(context).textTheme.labelLarge?.copyWith(
+              color: RodiColors.ink,
               fontSize: large ? 16 : 14,
             ),
           ),
@@ -395,28 +410,23 @@ class _AxleCard extends StatelessWidget {
     final color = reportStateColor(axle.state);
     return Card(
       key: Key('axle-${axle.axle}'),
-      margin: const EdgeInsets.only(bottom: 10),
+      margin: const EdgeInsets.only(bottom: RodiSpace.m),
       shape: RoundedRectangleBorder(
         side: BorderSide(color: color, width: 2),
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: BorderRadius.circular(RodiRadius.m),
       ),
       child: Padding(
-        padding: const EdgeInsets.all(14),
+        padding: const EdgeInsets.all(RodiSpace.l),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(
-              axle.headline,
-              style: Theme.of(
-                context,
-              ).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w700),
-            ),
-            const SizedBox(height: 8),
+            Text(axle.headline, style: Theme.of(context).textTheme.titleLarge),
+            const SizedBox(height: RodiSpace.s),
             _StateBadge(state: axle.state, label: axle.stateLabel, large: true),
-            const SizedBox(height: 8),
+            const SizedBox(height: RodiSpace.s),
             for (final s in axle.sentences)
               Padding(
-                padding: const EdgeInsets.only(bottom: 2),
+                padding: const EdgeInsets.only(bottom: RodiSpace.xs),
                 child: Text(s),
               ),
           ],
@@ -437,9 +447,9 @@ class _TyreCard extends StatelessWidget {
     final depth = tyre.depthText ?? tyre.unmeasuredText ?? '';
     return Card(
       key: Key('tyre-${tyre.position.wire}'),
-      margin: const EdgeInsets.only(bottom: 8),
+      margin: const EdgeInsets.only(bottom: RodiSpace.s),
       child: Padding(
-        padding: const EdgeInsets.all(12),
+        padding: const EdgeInsets.all(RodiSpace.l),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -454,11 +464,11 @@ class _TyreCard extends StatelessWidget {
                 _StateBadge(state: tyre.state, label: tyre.stateLabel),
               ],
             ),
-            const SizedBox(height: 4),
+            const SizedBox(height: RodiSpace.xs),
             Text(
               depth,
               style: theme.textTheme.titleLarge?.copyWith(
-                fontWeight: FontWeight.w700,
+                fontFeatures: tabularFigures,
               ),
             ),
             if (tyre.reliabilityLabel != null)
@@ -466,17 +476,48 @@ class _TyreCard extends StatelessWidget {
                 children: [
                   if (tyre.needsVerification)
                     const Padding(
-                      padding: EdgeInsets.only(right: 4),
+                      padding: EdgeInsets.only(right: RodiSpace.xs),
                       child: Icon(Icons.visibility_outlined, size: 16),
                     ),
                   Text(tyre.reliabilityLabel!),
                 ],
               ),
-            Text(tyre.sizeText),
-            Text(tyre.ageText),
+            Text(tyre.sizeText, style: theme.textTheme.bodySmall),
+            Text(tyre.ageText, style: theme.textTheme.bodySmall),
           ],
         ),
       ),
     );
   }
+}
+
+/// Calm stand-in for a card while the report loads (static: no endless animation).
+class _PlaceholderCard extends StatelessWidget {
+  const _PlaceholderCard();
+
+  @override
+  Widget build(BuildContext context) => Card(
+    margin: const EdgeInsets.only(bottom: RodiSpace.m),
+    child: Padding(
+      padding: const EdgeInsets.all(RodiSpace.l),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          for (final f in const [0.5, 0.8, 0.35]) ...[
+            FractionallySizedBox(
+              widthFactor: f,
+              child: Container(
+                height: 12,
+                decoration: BoxDecoration(
+                  color: RodiColors.mist,
+                  borderRadius: BorderRadius.circular(RodiRadius.s / 2),
+                ),
+              ),
+            ),
+            const SizedBox(height: RodiSpace.m),
+          ],
+        ],
+      ),
+    ),
+  );
 }

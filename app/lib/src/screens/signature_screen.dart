@@ -3,6 +3,7 @@ import 'dart:typed_data';
 import 'package:flutter/material.dart';
 
 import '../l10n/strings.dart';
+import '../theme/rodi_theme.dart';
 import '../widgets/signature_pad.dart';
 
 /// Uploads the signature PNG; returns an error text to show, or null when it was saved.
@@ -11,11 +12,7 @@ typedef SignatureSubmit = Future<String?> Function(Uint8List png);
 /// Full-screen pad for the customer's signature. Pops `true` once [onAccept] saved it.
 /// The PNG lives only in memory for the duration of the call.
 class SignatureScreen extends StatefulWidget {
-  const SignatureScreen({
-    super.key,
-    required this.onAccept,
-    this.closeOnError,
-  });
+  const SignatureScreen({super.key, required this.onAccept, this.closeOnError});
 
   final SignatureSubmit onAccept;
 
@@ -71,12 +68,15 @@ class _SignatureScreenState extends State<SignatureScreen> {
       appBar: AppBar(title: const Text(Strings.signTitle)),
       body: SafeArea(
         child: Padding(
-          padding: const EdgeInsets.all(16),
+          padding: const EdgeInsets.all(RodiSpace.xl),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              const Text(Strings.signHint),
-              const SizedBox(height: 8),
+              Text(
+                Strings.signHint,
+                style: Theme.of(context).textTheme.bodyLarge,
+              ),
+              const SizedBox(height: RodiSpace.m),
               Expanded(
                 child: LayoutBuilder(
                   key: const Key('signaturePad'),
@@ -88,21 +88,27 @@ class _SignatureScreenState extends State<SignatureScreen> {
               ),
               if (_error != null)
                 Padding(
-                  padding: const EdgeInsets.only(top: 8),
-                  child: Text(
-                    _error!,
-                    key: const Key('signError'),
-                    style: TextStyle(
-                      color: Theme.of(context).colorScheme.error,
-                    ),
+                  padding: const EdgeInsets.only(top: RodiSpace.m),
+                  child: Row(
+                    children: [
+                      const Icon(Icons.error, color: RodiColors.danger),
+                      const SizedBox(width: RodiSpace.s),
+                      Expanded(
+                        child: Text(
+                          _error!,
+                          key: const Key('signError'),
+                          style: const TextStyle(color: RodiColors.danger),
+                        ),
+                      ),
+                    ],
                   ),
                 ),
               if (_saving)
                 const Padding(
-                  padding: EdgeInsets.only(top: 8),
+                  padding: EdgeInsets.only(top: RodiSpace.m),
                   child: Text(Strings.signSaving, key: Key('signSaving')),
                 ),
-              const SizedBox(height: 12),
+              const SizedBox(height: RodiSpace.l),
               ListenableBuilder(
                 listenable: _controller,
                 builder: (context, _) => Row(
@@ -113,13 +119,10 @@ class _SignatureScreenState extends State<SignatureScreen> {
                         onPressed: _saving || _controller.isEmpty
                             ? null
                             : _controller.clear,
-                        style: OutlinedButton.styleFrom(
-                          minimumSize: const Size.fromHeight(52),
-                        ),
                         child: const Text(Strings.signClear),
                       ),
                     ),
-                    const SizedBox(width: 12),
+                    const SizedBox(width: RodiSpace.m),
                     Expanded(
                       flex: 2,
                       child: FilledButton(
@@ -127,9 +130,6 @@ class _SignatureScreenState extends State<SignatureScreen> {
                         onPressed: _saving || !_controller.hasEnoughInk
                             ? null
                             : _accept,
-                        style: FilledButton.styleFrom(
-                          minimumSize: const Size.fromHeight(56),
-                        ),
                         child: const Text(Strings.signAccept),
                       ),
                     ),

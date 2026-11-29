@@ -89,7 +89,7 @@ Rule of thumb from RODI: *one level done well beats five half-done* — if a lev
 - [~] M4: README L3 section landed; `data/own/tread/README.md` documents the per-tyre folder layout + €2 coin reference; numbers for slides wait on taller-reference method extension
 
 ## Workstream C — App & reports
-**Status:** M2 done: L4 report (D-023) + L5 intake sheet with on-phone signature (D-027); L5 sheet verified with A's real engine on elisenda (engine side-swap + smeared crops reported to A); next M3 (UI/UX polish priority) · **Blockers:** none (0.5 mm manual tread uncertainty + tread photo order to agree with B)
+**Status:** M2 done: L4 report (D-023) + L5 intake sheet with on-phone signature (D-027); L5 sheet verified with A's real engine on elisenda (engine side-swap + smeared crops reported to A); M4 README C done; M3 guided capture + quality check + UI polish done (D-034); next: real-phone check and timing test · **Blockers:** none (0.5 mm manual tread uncertainty + tread photo order to agree with B)
 - [x] M0: FastAPI stub — `rodi/api/` (`uvicorn rodi.api:app --host 0.0.0.0 --port 8000`), typed errors, `/health`, tests in `tests/api/`
 - [x] M0: Flutter Android project `app/` with connection screen calling `/health` (D-008); `flutter test` green
 - [x] M0: verify from the real phone over the venue Wi-Fi (connect, server down, wrong address: all OK)
@@ -97,7 +97,10 @@ Rule of thumb from RODI: *one level done well beats five half-done* — if a lev
 - [x] M1: Flutter flow: vehicle → 4 tyres (sidewall + tread) → 360° video → background upload → review + manual edits (D-019); real-phone timed run pending
 - [x] M2: L4 customer report (per-tyre depth + traffic light, axle recommendation, tyre size/age), es+ca, PDF shared from the app (D-023)
 - [x] M2: L5 intake sheet: top-down car with numbered pins, confirm/reject per item, multi-page PDF like RODI's, on-phone conformity signature (D-027)
-- [ ] M3: **UI/UX polish is the priority** (visual design: theme, typography, spacing, icons, motion, loading/empty/error states; verified on the phone with screenshots) + guided capture hints + timing test (<3 min)
+- [x] M3: guided capture + on-phone quality check (D-034) — *car map is the navigation (tap a wheel, Flanco/Banda switch, wheel halves fill), framing guide per shot kind, flash + haptics, torch, walk-around ring on the video; `LumaQualityGate` warns (dark/glare/blur, thresholds are guesses) with "Usar igualmente"; 221 Flutter tests*
+- [x] M3: UI/UX polish — *RODI design system (palette from the slides, Archivo font, tokens, light/dark), all screens restyled, review car overview; rendered at phone size in widget tests, **not yet seen on the real phone***
+- [ ] M3: timing test < 3 min on the real phone + calibrate quality thresholds on our photos
+- [x] M4: README C sections (backend run + `RODI_API_*` table, app build/run + phone↔laptop, receptionist flow, L4/L5 method, no external service for app/report) + `app/README.md` — *Flutter steps not re-run on this laptop (no SDK here)*
 - [ ] M4: backup demo video/screenshots, slides, rehearsals
 
 ---

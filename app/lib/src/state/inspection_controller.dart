@@ -14,12 +14,24 @@ import 'upload_queue.dart';
 
 /// Result of [InspectionController.shoot].
 class ShotOutcome {
-  const ShotOutcome.queued(QueueItem this.item) : verdict = null;
-  const ShotOutcome.retake(QualityVerdict this.verdict) : item = null;
+  const ShotOutcome.queued(QueueItem this.item)
+    : verdict = null,
+      slot = null,
+      heldJpeg = null;
+  const ShotOutcome.retake(
+    QualityVerdict this.verdict, {
+    this.slot,
+    this.heldJpeg,
+  }) : item = null;
 
   /// The queued upload, or null when the quality gate asked for a retake.
   final QueueItem? item;
   final QualityVerdict? verdict;
+
+  /// Retake only: the slot the photo was for and the downscaled photo, kept so the receptionist can
+  /// choose "Usar igualmente" ([InspectionController.keepAnyway]) without shooting again.
+  final ShotSlot? slot;
+  final Uint8List? heldJpeg;
 
   bool get isQueued => item != null;
 }
@@ -148,7 +160,9 @@ class InspectionController extends ChangeNotifier {
     final raw = await capture.takePhoto();
     final jpeg = await imageProcessor.downscale(raw);
     final verdict = await qualityGate.check(jpeg);
-    if (!verdict.ok) return ShotOutcome.retake(verdict);
+    if (!verdict.ok) {
+      return ShotOutcome.retake(verdict, slot: target, heldJpeg: jpeg);
+    }
     final item = await queue.enqueuePhoto(
       slotId: target.id,
       position: target.position,
@@ -156,6 +170,24 @@ class InspectionController extends ChangeNotifier {
       jpegBytes: jpeg,
     );
     return ShotOutcome.queued(item);
+  }
+
+  /// "Usar igualmente" after a quality warning: queues the held photo as it is (the server measures it again).
+  /// Throws [StateError] when the outcome holds no photo or its slot is full by now.
+  Future<QueueItem> keepAnyway(ShotOutcome outcome) async {
+    final slot = outcome.slot;
+    final jpeg = outcome.heldJpeg;
+    if (slot == null || jpeg == null) throw StateError('Nothing to keep');
+    if (!hasInspection) throw StateError('No open inspection');
+    if (shotsFor(slot) >= slot.maxShots) {
+      throw StateError('Slot ${slot.id} is full');
+    }
+    return queue.enqueuePhoto(
+      slotId: slot.id,
+      position: slot.position,
+      kind: slot.kind,
+      jpegBytes: jpeg,
+    );
   }
 
   /// "Repetir": drops the newest photo (undo). Returns false when there is none. A photo that already

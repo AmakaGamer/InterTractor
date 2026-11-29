@@ -5,7 +5,7 @@ import 'package:flutter/material.dart';
 import 'src/api/rodi_api.dart';
 import 'src/capture/camera_capture_service.dart';
 import 'src/capture/image_processor.dart';
-import 'src/capture/quality_gate.dart';
+import 'src/capture/luma_quality.dart';
 import 'src/report/sharer.dart';
 import 'src/l10n/strings.dart';
 import 'src/screens/capture_screen.dart';
@@ -18,6 +18,7 @@ import 'src/screens/video_screen.dart';
 import 'src/state/inspection_controller.dart';
 import 'src/state/queue_store.dart';
 import 'src/state/upload_queue.dart';
+import 'src/theme/rodi_theme.dart';
 
 void main() => runApp(const RodiVisionApp());
 
@@ -36,7 +37,7 @@ Future<InspectionController> _realController(RodiApi api) async {
     queue: UploadQueue(api: api, store: store),
     capture: CameraCaptureService(),
     imageProcessor: NativeImageProcessor(),
-    qualityGate: const PassAllQualityGate(),
+    qualityGate: const LumaQualityGate(),
   );
 }
 
@@ -279,10 +280,8 @@ class _RodiVisionAppState extends State<RodiVisionApp> {
     return MaterialApp(
       navigatorKey: _navigator,
       title: Strings.appName,
-      theme: ThemeData(
-        colorScheme: ColorScheme.fromSeed(seedColor: const Color(0xFFF5C400)),
-        useMaterial3: true,
-      ),
+      theme: rodiLightTheme,
+      debugShowCheckedModeBanner: false,
       home: ConnectionScreen(onContinue: _onConnected),
     );
   }

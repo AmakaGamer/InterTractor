@@ -4,6 +4,7 @@ import '../api/api_client.dart';
 import '../api/rodi_api.dart';
 import '../l10n/strings.dart';
 import '../models/models.dart';
+import '../theme/rodi_theme.dart';
 
 /// Step 2 of the flow: optional plate / make-model, then create the inspection.
 /// The plate is personal data: it is only sent to our backend, never logged.
@@ -71,54 +72,78 @@ class _VehicleScreenState extends State<VehicleScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final text = Theme.of(context).textTheme;
     return Scaffold(
       appBar: AppBar(title: const Text(Strings.vehicleTitle)),
       body: SafeArea(
         child: Padding(
-          padding: const EdgeInsets.all(24),
+          padding: const EdgeInsets.all(RodiSpace.xl),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              TextField(
-                controller: _plate,
-                textCapitalization: TextCapitalization.characters,
-                textInputAction: TextInputAction.next,
-                autocorrect: false,
-                enableSuggestions: false,
-                decoration: const InputDecoration(
-                  labelText: Strings.plateLabel,
-                  border: OutlineInputBorder(),
-                ),
-              ),
-              const SizedBox(height: 16),
-              TextField(
-                controller: _makeModel,
-                textInputAction: TextInputAction.done,
-                decoration: const InputDecoration(
-                  labelText: Strings.makeModelLabel,
-                  border: OutlineInputBorder(),
-                ),
-              ),
-              const SizedBox(height: 24),
-              if (_error != null)
-                Row(
-                  children: [
-                    Icon(Icons.error, color: Colors.red.shade700),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Text(
-                        _error!,
-                        style: TextStyle(color: Colors.red.shade700),
+              Text(Strings.vehicleSubtitle, style: text.bodyMedium),
+              const SizedBox(height: RodiSpace.l),
+              Card(
+                child: Padding(
+                  padding: const EdgeInsets.all(RodiSpace.l),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      TextField(
+                        controller: _plate,
+                        textCapitalization: TextCapitalization.characters,
+                        textInputAction: TextInputAction.next,
+                        autocorrect: false,
+                        enableSuggestions: false,
+                        style: text.titleMedium?.copyWith(
+                          letterSpacing: 2,
+                          fontFeatures: tabularFigures,
+                        ),
+                        decoration: const InputDecoration(
+                          labelText: Strings.plateLabel,
+                          prefixIcon: Icon(Icons.pin_outlined),
+                        ),
                       ),
-                    ),
-                  ],
+                      const SizedBox(height: RodiSpace.l),
+                      TextField(
+                        controller: _makeModel,
+                        textInputAction: TextInputAction.done,
+                        decoration: const InputDecoration(
+                          labelText: Strings.makeModelLabel,
+                          prefixIcon: Icon(Icons.directions_car_outlined),
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
+              ),
+              const SizedBox(height: RodiSpace.l),
+              AnimatedSize(
+                duration: RodiMotion.of(context, RodiMotion.base),
+                curve: RodiMotion.curve,
+                alignment: Alignment.topCenter,
+                child: _error == null
+                    ? const SizedBox(width: double.infinity)
+                    : Container(
+                        key: const Key('vehicleError'),
+                        padding: const EdgeInsets.all(RodiSpace.l),
+                        decoration: BoxDecoration(
+                          color: RodiColors.danger.withValues(alpha: 0.08),
+                          border: Border.all(color: RodiColors.danger),
+                          borderRadius: BorderRadius.circular(RodiRadius.m),
+                        ),
+                        child: Row(
+                          children: [
+                            const Icon(Icons.error, color: RodiColors.danger),
+                            const SizedBox(width: RodiSpace.m),
+                            Expanded(child: Text(_error!)),
+                          ],
+                        ),
+                      ),
+              ),
               const Spacer(),
               FilledButton(
                 onPressed: _busy ? null : _start,
-                style: FilledButton.styleFrom(
-                  minimumSize: const Size.fromHeight(64),
-                ),
                 child: _busy
                     ? const SizedBox.square(
                         dimension: 24,

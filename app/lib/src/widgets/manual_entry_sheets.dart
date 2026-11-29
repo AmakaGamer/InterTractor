@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../l10n/strings.dart';
+import '../theme/rodi_theme.dart';
 
 /// Gauge range accepted for manual depth entry (new tyres are ~8-9 mm; 20 is a generous sanity bound).
 const double maxManualDepthMm = 20;
@@ -63,7 +64,7 @@ class _TyreCodeFormState extends State<TyreCodeForm> {
               (v == null || v.trim().isEmpty) ? Strings.tyreCodeRequired : null,
           onFieldSubmitted: (_) => _submit(),
         ),
-        const SizedBox(height: 12),
+        const SizedBox(height: RodiSpace.l),
         FilledButton(
           key: const Key('tyreCodeSave'),
           onPressed: _submit,
@@ -115,11 +116,12 @@ class _DepthsFormState extends State<DepthsForm> {
   }
 
   Widget _field(Key k, TextEditingController c, String label) => Padding(
-    padding: const EdgeInsets.only(bottom: 8),
+    padding: const EdgeInsets.only(bottom: RodiSpace.m),
     child: TextFormField(
       key: k,
       controller: c,
       keyboardType: const TextInputType.numberWithOptions(decimal: true),
+      style: const TextStyle(fontFeatures: tabularFigures),
       decoration: InputDecoration(labelText: label, suffixText: 'mm'),
       validator: validateDepth,
     ),
@@ -134,7 +136,7 @@ class _DepthsFormState extends State<DepthsForm> {
         _field(const Key('depthInner'), _inner, Strings.depthInnerLabel),
         _field(const Key('depthCentre'), _centre, Strings.depthCentreLabel),
         _field(const Key('depthOuter'), _outer, Strings.depthOuterLabel),
-        const SizedBox(height: 4),
+        const SizedBox(height: RodiSpace.xs),
         FilledButton(
           key: const Key('depthsSave'),
           onPressed: _submit,
@@ -147,18 +149,18 @@ class _DepthsFormState extends State<DepthsForm> {
 
 Widget _sheet(BuildContext context, String title, Widget body) => Padding(
   padding: EdgeInsets.fromLTRB(
-    16,
-    16,
-    16,
-    16 + MediaQuery.of(context).viewInsets.bottom,
+    RodiSpace.xl,
+    RodiSpace.s,
+    RodiSpace.xl,
+    RodiSpace.xl + MediaQuery.of(context).viewInsets.bottom,
   ),
   child: SingleChildScrollView(
     child: Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(title, style: Theme.of(context).textTheme.titleMedium),
-        const SizedBox(height: 12),
+        Text(title, style: Theme.of(context).textTheme.headlineSmall),
+        const SizedBox(height: RodiSpace.l),
         body,
       ],
     ),
@@ -214,23 +216,21 @@ class _SubmitSheetState extends State<_SubmitSheet> {
         widget.formBuilder(_run),
         if (_busy)
           const Padding(
-            padding: EdgeInsets.only(top: 8),
+            padding: EdgeInsets.only(top: RodiSpace.m),
             child: LinearProgressIndicator(),
           ),
         if (_error != null)
           Padding(
-            padding: const EdgeInsets.only(top: 8),
+            padding: const EdgeInsets.only(top: RodiSpace.m),
             child: Row(
               children: [
-                Icon(Icons.error, color: Theme.of(context).colorScheme.error),
-                const SizedBox(width: 8),
+                const Icon(Icons.error, color: RodiColors.danger),
+                const SizedBox(width: RodiSpace.s),
                 Expanded(
                   child: Text(
                     _error!,
                     key: const Key('sheetError'),
-                    style: TextStyle(
-                      color: Theme.of(context).colorScheme.error,
-                    ),
+                    style: const TextStyle(color: RodiColors.danger),
                   ),
                 ),
               ],

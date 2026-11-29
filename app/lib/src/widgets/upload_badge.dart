@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../l10n/strings.dart';
 import '../state/queue_store.dart';
+import '../theme/rodi_theme.dart';
 
 /// Upload status of one slot as colour + icon + word (never colour alone). Failed shows "Reintentar".
 class UploadBadge extends StatelessWidget {
@@ -35,6 +36,8 @@ class UploadBadge extends StatelessWidget {
               : '$label · $text${shots > 1 ? ' ($shots)' : ''}',
         ),
         side: BorderSide(color: color),
+        backgroundColor: RodiColors.white,
+        visualDensity: VisualDensity.compact,
         onPressed: failed ? onRetry : null,
       ),
     );
@@ -42,33 +45,33 @@ class UploadBadge extends StatelessWidget {
 
   static (IconData, String, Color) _look(QueueItem? item) {
     if (item == null) {
-      return (Icons.radio_button_unchecked, Strings.uploadWaiting, Colors.grey);
+      return (
+        Icons.radio_button_unchecked,
+        Strings.uploadWaiting,
+        RodiColors.steel,
+      );
     }
     return switch (item.state) {
       UploadState.waiting => (
         Icons.schedule,
         Strings.uploadWaiting,
-        Colors.grey.shade700,
+        RodiColors.unknown,
       ),
       UploadState.uploading => (
         Icons.cloud_upload,
         Strings.chipUploading,
-        Colors.blue.shade700,
+        RodiColors.graphite,
       ),
       UploadState.processing => (
         Icons.hourglass_top,
         Strings.uploadProcessing,
-        Colors.orange.shade800,
+        RodiColors.change,
       ),
-      UploadState.done => (
-        Icons.check_circle,
-        Strings.chipDone,
-        Colors.green.shade700,
-      ),
+      UploadState.done => (Icons.check_circle, Strings.chipDone, RodiColors.ok),
       UploadState.failed => (
         Icons.error,
         Strings.uploadFailed,
-        Colors.red.shade700,
+        RodiColors.danger,
       ),
     };
   }
