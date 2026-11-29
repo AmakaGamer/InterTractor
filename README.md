@@ -8,7 +8,7 @@ says so (`unmeasurable` + reason) and the app offers manual entry. Nothing is gu
 | Level | What | Status | Code |
 |---|---|---|---|
 | 1 | Tyre code from text (`205/55 R16 91V`, DOT, XL/M+S…) | done, deterministic parser + full load/speed tables | `rodi/tyre/` |
-| 2 | Tyre code from a sidewall photo | done, vision LLM validated by the L1 parser; 77 % width / 66 % load index / 56 % DOT year per photo on our 17-tyre set (see below) | `rodi/tyre/sidewall.py` |
+| 2 | Tyre code from a sidewall photo | done, vision LLM validated by the L1 parser; held-out photos: width 83 %, rim 92 %, load index 42 %, 0 % confident-wrong (see below) | `rodi/tyre/sidewall.py` |
 | 3 | Tread depth, 3 zones per tyre | _B: fill in_ | `rodi/tread/` |
 | 4 | Customer report | _C: fill in_ | `rodi/report/`, `app/` |
 | 5 | 360° video → damage intake sheet | done, F1 0.61 on RODI's 5 sample cars (see below) | `rodi/damage/` |
@@ -85,8 +85,9 @@ marked `origin: "mock"`: never use it for grading.
   tyre (app flow), the size is voted in two tiers (core size, then load/speed among the photos that agree on it), so
   one bad photo cannot veto the good ones (D-025, D-026). Unreadable → `unmeasurable` with the reason → manual entry.
   Accuracy on our own labelled set (17 tyres, 60 photos, taken by us with a phone, mostly in a car park at night; 12 tyres used for
-  tuning, 5 held out): per photo, width 77 %, aspect ratio 69 %, rim 75 %, load index 66 %, speed symbol 45 %,
-  DOT week 50 % / year 56 %; per tyre with all its photos, width 83 %, aspect ratio 92 %. **0 % confident-wrong**: no
+  tuning, 5 held out). **Held-out, per photo (17 photos, measured once): width 83 %, aspect ratio 83 %, rim 92 %,
+  speed symbol 58 %, load index 42 %** (DOT: 0 of 2, both rotated 90° in the photo). Tuning set, per photo: width
+  77 %, load index 66 %, DOT year 56 %; per tyre with all its photos: width 83 %, aspect ratio 92 %. **0 % confident-wrong**: no
   wrong value is ever given with confidence ≥ 0.85; when the model is unsure the field is left empty. Experiment
   history: `docs/experiments/l2.md`; labels format and capture protocol: `docs/sidewall-capture.md`.
 - **L3**: _B: method, capture protocol, accuracy._
