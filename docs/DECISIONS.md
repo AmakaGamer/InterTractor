@@ -450,3 +450,17 @@ Template:
 - **Impact:** **C:** in a re-shoot 30–52 % of "new" items are damages the check-in missed, not new damage: keep showing
   every new item as "posible daño nuevo — verificar" with the check-in photo of that zone; only a zone the check-in
   listed clean supports "nuevo". No contract or API change.
+
+## D-038 · L2 sidewall reading uses `gpt-5.5` via `RODI_L2_MODEL`; L5 and the rest keep `gpt-5.4-mini`
+- **When / who:** Sun 2026-11-29 · A
+- **Status:** active (supersedes D-029 for L2 only; 12 dev tyres / 43 photos, held-out 5 tyres / 17 photos)
+- **Decision:** new setting `RODI_L2_MODEL` (blank = `RODI_VLM_MODEL`); `.env.example` sets it to `gpt-5.5`. Same
+  strategy (`overview_tiles_upright`, D-028), prompt and `ok` threshold 0.55 (D-030). No field-level vote across photos.
+- **Why:** the misses were one-character misreads towards common values, identical across photos of a tyre (a vote
+  cannot fix them). gpt-5.5, per photo: dev load 58.6 → 75.9 %, speed 58.6 → 65.5 %, DOT year 55.6 → 77.8 %; held-out
+  load 42 → 67 %, speed 58 → 67 %, DOT 0/2 → 2/2; confident-wrong 0 % (`docs/experiments/l2.md`).
+- **Alternatives:** keep mini (cheaper, faster, worse on every field); field-level vote (helps only multi-photo tyres:
+  the graded set has one photo per tyre); targeted re-read tiles (not needed after the model change).
+- **Impact:** **All:** set `RODI_L2_MODEL=gpt-5.5` in your `.env`, otherwise L2 stays on mini. L2 caches are per model,
+  so the first run re-pays the calls; a photo takes ~40 s (processing time is not graded). **C:** `ok` now happens on
+  ~1 in 4 photos; 1 of 10 dev `ok` photos had a wrong speed symbol, so keep the speed visible on the confirm screen.
