@@ -65,12 +65,12 @@ Rule of thumb from RODI: *one level done well beats five half-done* — if a lev
 ---
 
 ## Workstream A — Tyre data & 360°
-**Status:** M0 contract done (D-009, D-010, `docs/CONTRACT.md`) · M1 L1 parser done (`rodi/tyre/`, D-012, 98% cov) · L2 v1 code + real Gemini/OpenAI client (D-013, D-014) + auto fallback verified live with OpenAI `gpt-5.4-mini` (D-015) · model ids confirmed live: `gemini-3.6-flash` + fallback `gpt-5.4-mini`, `pytest -m llm` 4/4 (D-020; Gemini can return 429, fallback covers it) · **Blockers:** L2 accuracy unknown: needs sidewall photos in `data/own/sidewall/` (protocol `docs/sidewall-capture.md`) · M2 L5 engine v1 done on `a/l5-engine` (D-016; `rodi/damage/`, `eval/l5_*`), served by the registry; L5 eval: F1 0.61 (P 0.63 / R 0.59), recall high-conf 0.73, held-out 0.67 after E3a split-item merge (`docs/experiments/l5.md`); E3b condition call rejected (flag off, gpt-5.4-mini sees no defects); E4 free cache-only sweep: thresholds/weights at optimum, top surfaces never clean (D-022, contradictions 8 → 6); more F1 needs paid calls; M3 done: L5 + L2 (synthetic) robustness, check-in/out diff (D-021)
+**Status:** M0 contract done (D-009, D-010, `docs/CONTRACT.md`) · M1 L1 parser done (`rodi/tyre/`, D-012, 98% cov) · L2 v1 code + real Gemini/OpenAI client (D-013, D-014) + auto fallback verified live with OpenAI `gpt-5.4-mini` (D-015) · model ids confirmed live: `gemini-3.6-flash` + fallback `gpt-5.4-mini`, `pytest -m llm` 4/4 (D-020; Gemini can return 429, fallback covers it) · **Blockers:** L2 confidence not calibrated yet (every photo is `low_confidence`); Gemini quota exhausted today · M2 L5 engine v1 done on `a/l5-engine` (D-016; `rodi/damage/`, `eval/l5_*`), served by the registry; L5 eval: F1 0.61 (P 0.63 / R 0.59), recall high-conf 0.73, held-out 0.67 after E3a split-item merge (`docs/experiments/l5.md`); E3b condition call rejected (flag off, gpt-5.4-mini sees no defects); E4 free cache-only sweep: thresholds/weights at optimum, top surfaces never clean (D-022, contradictions 8 → 6); more F1 needs paid calls; M3 done: L5 + L2 (synthetic) robustness, check-in/out diff (D-021)
 - [x] M0: ask RODI open questions — *answered: formats are ours; chosen in D-018 (L3 per-zone scoring and L5 .txt/.pdf still open)*
 - [x] M0b: implement D-018 — `rodi.cli all testset/`, `results.csv`, `score.json` (`rodi/scoring.py`), `tests/fixtures/testset/` in `/preflight`
 - [x] M0: `rodi/contracts.py` + mocks for every level; CLI skeleton returns mock JSON (+ `rodi/services.py` registry, JSON Schemas in `docs/schema/`)
 - [x] M1: L1 parser (`205/55 R16 91V`, DOT `WWYY`, XL/ZR/M+S/LT…) + full load/speed tables + tests — *`decode_tyre_text` ready for L2 validation*
-- [ ] M1: L2 v1 — sidewall photo → VLM → parse/validate with L1; collect a few sidewall photos with labels — **TODO (human, blocked 2026-11-28: no photos yet)** *code done (`rodi/tyre/sidewall.py`, `eval/l1l2_eval.py`); TODO: collect ≥15 tyres + labels.csv (skeleton: `eval/l1l2_labels_template.py`), run smoke + eval, calibrate (plan step 6: `--variant baseline|overview|overview_tiles|no_tiebreak|verify_always` now really switches the reader, `RODI_L2_READ_STRATEGY` applies the winner)*
+- [ ] M1: L2 v1 — sidewall photo → VLM → parse/validate with L1 — **IN PROGRESS (2026-11-29)** *dataset done: 17 tyres / 60 labelled photos in `data/own/sidewall/` (12 dev, 5 held untouched). Step 6 done on dev (`docs/experiments/l2.md`, OpenAI fallback, Gemini quota 429): winner `overview_tiles` (width 77%, load 66%, DOT year 56%, 0% confident-wrong, 1 call/photo); DOT parser fixes (extra 4-digit group, comma, keyword-less TIN). TODO: make `overview_tiles` the default (`rodi/config.py`, shared), re-run on Gemini when quota resets, calibrate confidence (no photo reaches `ok` yet), then held split once*
 - [x] M2: L5 frame sampling + blur filter (relative to video median) + dedupe — *`rodi/damage/frames.py`; batches of 6 frames instead of tiling (frames are ≤ 1280 px)*
 - [x] M2: L5 VLM detection → structured JSON (survey + detect batches + verify; side from geometry) — *`vlm_schema.py`, `prompts/`, `orientation.py`*
 - [x] M2: L5 cross-frame voting + dedupe by zone; best frame + crop as evidence — *`aggregate.py`, `evidence.py`, `walkaround.py`*
@@ -88,15 +88,15 @@ Rule of thumb from RODI: *one level done well beats five half-done* — if a lev
 - [ ] M4: README L3 section + numbers for slides
 
 ## Workstream C — App & reports
-**Status:** M1 built: capture flow + review/edit (D-019), 130 Flutter + 317 API tests green; video verified on the real phone (720p, ~33 MB per 90 s); full timed run pending; next M2 (L4 report) · **Blockers:** none (0.5 mm manual tread uncertainty + tread photo order to agree with B)
+**Status:** M2 L4 customer report done (D-023): backend PDF/HTML/JSON es+ca, app report screen + WhatsApp share verified on the real phone; next M2 L5 intake sheet (reuses `rodi/report/layout.py` car diagram), then M3 with strong UI/UX polish · **Blockers:** none (0.5 mm manual tread uncertainty + tread photo order to agree with B)
 - [x] M0: FastAPI stub — `rodi/api/` (`uvicorn rodi.api:app --host 0.0.0.0 --port 8000`), typed errors, `/health`, tests in `tests/api/`
 - [x] M0: Flutter Android project `app/` with connection screen calling `/health` (D-008); `flutter test` green
 - [x] M0: verify from the real phone over the venue Wi-Fi (connect, server down, wrong address: all OK)
 - [x] M0: level endpoints on mocks: inspections, uploads → jobs, manual edits, `/tyre-codes`, damage review (D-011)
 - [x] M1: Flutter flow: vehicle → 4 tyres (sidewall + tread) → 360° video → background upload → review + manual edits (D-019); real-phone timed run pending
-- [ ] M2: L4 customer report (per-tyre depth + traffic light, axle recommendation, tyre size/age)
+- [x] M2: L4 customer report (per-tyre depth + traffic light, axle recommendation, tyre size/age), es+ca, PDF shared from the app (D-023)
 - [ ] M2: L5 intake sheet: 360° video capture/upload, top-down car with numbered pins, confirm/reject per item, PDF like RODI's
-- [ ] M3: guided capture hints, timing test (<3 min), polish
+- [ ] M3: **UI/UX polish is the priority** (visual design: theme, typography, spacing, icons, motion, loading/empty/error states; verified on the phone with screenshots) + guided capture hints + timing test (<3 min)
 - [ ] M4: backup demo video/screenshots, slides, rehearsals
 
 ---

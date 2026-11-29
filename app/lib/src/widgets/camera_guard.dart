@@ -160,9 +160,7 @@ class _CameraGuardState extends State<CameraGuard> with WidgetsBindingObserver {
           children: [
             const CircularProgressIndicator(),
             const SizedBox(height: 16),
-            Text(
-              _switching ? Strings.cameraSwitching : Strings.cameraStarting,
-            ),
+            Text(_switching ? Strings.cameraSwitching : Strings.cameraStarting),
           ],
         ),
       ),

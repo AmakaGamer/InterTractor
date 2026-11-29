@@ -216,4 +216,17 @@ abstract final class Strings {
   static const micDeniedForVideo =
       'Para grabar el vídeo, Android pide el permiso de micrófono. No se graba sonido: '
       'el vídeo queda en silencio. Actívalo y vuelve a intentarlo.';
+
+  // Customer report screen (M2 L4). Report texts themselves come localised from the server.
+  static const reportScreenTitle = 'Informe para el cliente';
+  static const reportLangEs = 'Español';
+  static const reportLangCa = 'Català';
+  static const reportLoading = 'Preparando el informe...';
+  static const reportNotFound =
+      'No se encontró la inspección en el servidor. Pulsa Reintentar o vuelve a empezar.';
+  static const reportSharePdf = 'Compartir PDF';
+  static const reportPreparingPdf = 'Preparando PDF...';
+  static const reportShareFailed =
+      'No se pudo compartir el PDF. Pulsa Compartir PDF para reintentar.';
+  static const reportNewInspection = 'Nueva inspección';
 }

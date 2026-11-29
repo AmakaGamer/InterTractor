@@ -62,6 +62,9 @@ CALIBRATION_EDGES: tuple[float, ...] = (
     0.95,
     1.0,
 )  # bucket lower edges; last is inclusive
+# Construction words printed on almost every modern tyre: they carry no information for the report, so the
+# markings metric ignores them in labels and predictions alike (the reader still outputs them).
+UNSCORED_MARKINGS: frozenset[str] = frozenset({"RADIAL", "TUBELESS"})
 UNREADABLE = "-"  # label value: visible on the tyre but the labeller could not decode it
 SPLITS = ("dev", "held")
 SPLIT_ALIASES = {"test": "held"}
@@ -143,7 +146,7 @@ def _parse_cell(column: str, raw: str, *, row: int) -> Any:
         bad = [p for p in parts if p not in _MARKING_VALUES]
         if bad:
             raise LabelsError(f"row {row}: column 'markings' has unknown values {bad}")
-        return parts or None
+        return tuple(m for m in parts if m not in UNSCORED_MARKINGS) or None
     return value
 
 
@@ -295,7 +298,8 @@ def extract_prediction(result: TyreCodeResult) -> dict[str, tuple[Any, float]]:
             rim_in=spec.rim_in,
             load_index=spec.load_index,
             speed_symbol=spec.speed_symbol,
-            markings=tuple(sorted(str(m.value) for m in spec.markings)) or None,
+            markings=tuple(sorted(str(m.value) for m in spec.markings if m.value not in UNSCORED_MARKINGS))
+            or None,
         )
         if spec.dot is not None:
             values.update({"dot.week": spec.dot.week, "dot.year": spec.dot.year})

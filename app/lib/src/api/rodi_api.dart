@@ -70,6 +70,12 @@ abstract interface class RodiApi {
     ReviewDecision review, {
     String? note,
   });
+
+  /// Localised customer report as data (GET /inspections/{id}/report.json), for the native preview.
+  Future<ReportView> getReport(String inspectionId, ReportLang lang);
+
+  /// The report as a PDF to share (GET /inspections/{id}/report.pdf). Rejects anything that is not a PDF.
+  Future<ReportPdf> getReportPdf(String inspectionId, ReportLang lang);
 }
 
 /// [RodiApi] over HTTP with package:http. The app holds no API keys.
@@ -87,7 +93,8 @@ class HttpRodiApi implements RodiApi {
   /// Uploads over Wi-Fi: a 30-75 MB video must have time to finish (plan risk list).
   static const Duration uploadTimeout = Duration(minutes: 10);
 
-  Uri _uri(String path) => baseUri.replace(path: '${baseUri.path}$path');
+  Uri _uri(String path, {Map<String, String>? query}) =>
+      baseUri.replace(path: '${baseUri.path}$path', queryParameters: query);
 
   @override
   Future<Inspection> createInspection({Vehicle? vehicle}) async {
@@ -191,6 +198,72 @@ class HttpRodiApi implements RodiApi {
     ),
   );
 
+  @override
+  Future<ReportView> getReport(String inspectionId, ReportLang lang) async =>
+      ReportView.fromJson(
+        await _json(
+          'GET',
+          '/inspections/${_seg(inspectionId)}/report.json',
+          query: {'lang': lang.wire},
+        ),
+      );
+
+  @override
+  Future<ReportPdf> getReportPdf(String inspectionId, ReportLang lang) async {
+    // The plate is inside the document only; nothing about the vehicle is logged here.
+    final response = await _sendRaw(
+      http.Request(
+        'GET',
+        _uri(
+          '/inspections/${_seg(inspectionId)}/report.pdf',
+          query: {'lang': lang.wire},
+        ),
+      ),
+      uploadTimeout,
+    );
+    final bytes = response.bodyBytes;
+    if (!_isPdf(bytes)) {
+      throw ApiException(
+        Strings.errBadResponse,
+        code: 'bad_response',
+        statusCode: response.statusCode,
+      );
+    }
+    return ReportPdf(
+      filename: safePdfFilename(
+        response.headers['content-disposition'],
+        inspectionId,
+      ),
+      bytes: bytes,
+    );
+  }
+
+  /// `%PDF-` magic bytes.
+  static bool _isPdf(Uint8List bytes) =>
+      bytes.length > 5 &&
+      bytes[0] == 0x25 &&
+      bytes[1] == 0x50 &&
+      bytes[2] == 0x44 &&
+      bytes[3] == 0x46 &&
+      bytes[4] == 0x2D;
+
+  /// File name from Content-Disposition, reduced to `[A-Za-z0-9._-]` and ending in `.pdf`;
+  /// falls back to `informe-<first 8 chars of the id>.pdf`. Never contains a path.
+  static String safePdfFilename(String? contentDisposition, String id) {
+    final match = RegExp(
+      r'filename="?([^";]+)"?',
+    ).firstMatch(contentDisposition ?? '');
+    var name = (match?.group(1) ?? '').replaceAll(
+      RegExp(r'[^A-Za-z0-9._-]'),
+      '',
+    );
+    if (!name.toLowerCase().endsWith('.pdf') || name.length <= 4) {
+      final short = id.replaceAll(RegExp(r'[^A-Za-z0-9]'), '');
+      name = 'informe-${short.length > 8 ? short.substring(0, 8) : short}.pdf';
+    }
+    return name;
+  }
+
   /// Percent-encodes one path segment so an id can never alter the route.
   static String _seg(String value) => Uri.encodeComponent(value);
 
@@ -198,8 +271,9 @@ class HttpRodiApi implements RodiApi {
     String method,
     String path, {
     Map<String, dynamic>? body,
+    Map<String, String>? query,
   }) async {
-    final request = http.Request(method, _uri(path));
+    final request = http.Request(method, _uri(path, query: query));
     if (body != null) {
       request.headers['content-type'] = 'application/json; charset=utf-8';
       request.body = jsonEncode(body);
@@ -211,6 +285,23 @@ class HttpRodiApi implements RodiApi {
       _send(request, uploadTimeout);
 
   Future<Map<String, dynamic>> _send(
+    http.BaseRequest request,
+    Duration timeout,
+  ) async {
+    final response = await _sendRaw(request, timeout);
+    final decoded = _decode(response);
+    if (decoded == null) {
+      throw ApiException(
+        Strings.errBadResponse,
+        code: 'bad_response',
+        statusCode: response.statusCode,
+      );
+    }
+    return decoded;
+  }
+
+  /// Sends and returns a 2xx response; maps network failures and non-2xx answers to [ApiException].
+  Future<http.Response> _sendRaw(
     http.BaseRequest request,
     Duration timeout,
   ) async {
@@ -232,15 +323,7 @@ class HttpRodiApi implements RodiApi {
       );
     }
     if (response.statusCode >= 200 && response.statusCode < 300) {
-      final decoded = _decode(response);
-      if (decoded == null) {
-        throw ApiException(
-          Strings.errBadResponse,
-          code: 'bad_response',
-          statusCode: response.statusCode,
-        );
-      }
-      return decoded;
+      return response;
     }
     throw _errorFrom(response);
   }
