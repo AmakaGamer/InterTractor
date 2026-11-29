@@ -176,6 +176,27 @@ void main() {
     await settle(tester);
   });
 
+  testWidgets('video: tips before recording, gone while recording; lap-done hint at 60 s', (tester) async {
+    await pumpScreen(tester);
+    while (!controller.photosComplete) {
+      await tapShutter(tester);
+    }
+    await tester.pump(const Duration(seconds: 1));
+    expect(find.byKey(const Key('walk-tips')), findsOneWidget);
+    expect(find.text('Empieza por el frontal'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('record-toggle')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(find.byKey(const Key('walk-tips')), findsNothing);
+    for (var i = 0; i < 61; i++) {
+      await tester.pump(const Duration(seconds: 1));
+    }
+    expect(find.text('Vuelta completa: ya puedes parar'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('record-toggle')));
+    await tester.pump(const Duration(seconds: 1));
+    await settle(tester);
+  });
+
   group('CarTyreMap', () {
     Future<void> pumpMap(WidgetTester tester, Widget map) =>
         tester.pumpWidget(MaterialApp(home: Scaffold(body: Center(child: map))));

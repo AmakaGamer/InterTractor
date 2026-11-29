@@ -330,6 +330,12 @@ abstract final class Strings {
       'A 1–2 m del coche, sin prisa, vuelta completa';
   static const walkaroundRecordingHint =
       'Sigue caminando: el anillo marca el tiempo';
+  static const walkaroundLapDone = 'Vuelta completa: ya puedes parar';
+  static const walkaroundTips = [
+    'Empieza por el frontal',
+    'Camina despacio a 1–2 m',
+    'Coche entero en pantalla',
+  ];
   static const qualityRetake = 'Repetir foto';
   static const qualityKeep = 'Usar igualmente';
 

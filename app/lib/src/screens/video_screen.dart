@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../capture/capture_service.dart';
 import '../l10n/strings.dart';
@@ -162,7 +163,9 @@ class _VideoScreenState extends State<VideoScreen> {
   }
 
   void _onTick(Timer timer) {
+    final wasFull = _walkProgress >= 1;
     _elapsed += _tick;
+    if (!wasFull && _walkProgress >= 1) HapticFeedback.heavyImpact();
     if (_elapsed >= widget.maxDuration) {
       _stop(auto: true);
     } else {
@@ -270,11 +273,13 @@ class _VideoScreenState extends State<VideoScreen> {
                               ),
                               const SizedBox(height: RodiSpace.xs),
                               FadeSwap(
-                                value: _recording,
+                                value: (_recording, _walkProgress >= 1),
                                 child: Text(
-                                  _recording
-                                      ? Strings.walkaroundRecordingHint
-                                      : Strings.walkaroundHint,
+                                  !_recording
+                                      ? Strings.walkaroundHint
+                                      : (_walkProgress >= 1
+                                            ? Strings.walkaroundLapDone
+                                            : Strings.walkaroundRecordingHint),
                                   style: text.bodySmall,
                                 ),
                               ),
@@ -357,6 +362,16 @@ class _VideoScreenState extends State<VideoScreen> {
                 ),
                 child: Column(
                   children: [
+                    AnimatedSize(
+                      duration: RodiMotion.of(context, RodiMotion.base),
+                      curve: RodiMotion.curve,
+                      child: _recording
+                          ? const SizedBox(width: double.infinity)
+                          : const Padding(
+                              padding: EdgeInsets.only(bottom: RodiSpace.l),
+                              child: _WalkTips(),
+                            ),
+                    ),
                     SizedBox(
                       width: double.infinity,
                       height: 72,
@@ -406,6 +421,46 @@ class _VideoScreenState extends State<VideoScreen> {
             ],
           ),
         ),
+      ],
+    );
+  }
+}
+
+/// Three numbered steps shown before recording (words, not sentences: one sentence max over the camera).
+class _WalkTips extends StatelessWidget {
+  const _WalkTips();
+
+  @override
+  Widget build(BuildContext context) {
+    final style = Theme.of(context).textTheme.labelMedium?.copyWith(
+      color: RodiColors.white,
+      letterSpacing: 0.2,
+    );
+    return Row(
+      key: const Key('walk-tips'),
+      children: [
+        for (final (i, tip) in Strings.walkaroundTips.indexed)
+          Expanded(
+            child: Column(
+              children: [
+                Container(
+                  width: 28,
+                  height: 28,
+                  alignment: Alignment.center,
+                  decoration: const BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: RodiColors.yellow,
+                  ),
+                  child: Text(
+                    '${i + 1}',
+                    style: style?.copyWith(color: RodiColors.ink),
+                  ),
+                ),
+                const SizedBox(height: RodiSpace.xs),
+                Text(tip, textAlign: TextAlign.center, style: style),
+              ],
+            ),
+          ),
       ],
     );
   }
