@@ -62,12 +62,31 @@ def estimate_depth(
         )
 
     coin_top_y_px = coin.ellipse.cy_px - coin.ellipse.b_px
-    band_px = max(0.0, rib_top_y_px - coin_top_y_px)
+    band_px_signed = rib_top_y_px - coin_top_y_px
+    band_px = max(0.0, band_px_signed)
     band_mm = band_px * mm_per_px
     depth_raw_mm = coin_spec.rim_mm - band_mm
 
     depth_mm, clamp_flag = clamp_depth(depth_raw_mm)
-    flags: tuple[Flag, ...] = (clamp_flag,) if clamp_flag is not None else ()
+    flags_list: list[Flag] = [clamp_flag] if clamp_flag is not None else []
+
+    # Silent-clamp guard: if band_px went to 0 because the rib row sits above the
+    # coin top, that's physically impossible (coin stands on the groove floor) and
+    # the raw value just got silently clamped to depth=rim_mm with no flag. Emit
+    # one. When the coin also looks nearly circular (aspect >= 0.95) the root
+    # cause is near-top-down framing — surface the actionable tilt hint (D-022).
+    if band_px_signed < 0.0:
+        if coin.ellipse.aspect_ratio >= 0.95:
+            msg = (
+                f"band negative ({band_px_signed:.1f} px); coin aspect="
+                f"{coin.ellipse.aspect_ratio:.2f} (near-top-down) — "
+                "tilt phone ~30° and re-shoot"
+            )
+        else:
+            msg = f"band negative ({band_px_signed:.1f} px); rib row above coin top"
+        flags_list.append(Flag(code=FlagCode.VALUE_CLAMPED, message=msg, field="depth_mm"))
+
+    flags: tuple[Flag, ...] = tuple(flags_list)
 
     u_scale = (coin.fit_residual_px / coin.ellipse.a_px) * max(depth_raw_mm, _U_FLOOR_MM)
     u_mm = math.sqrt(u_scale * u_scale + _U_FLOOR_MM * _U_FLOOR_MM)

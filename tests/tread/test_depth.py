@@ -97,3 +97,34 @@ def test_overdeep_raw_estimate_is_clamped_to_contract_range() -> None:
     assert 0.0 <= est.depth_mm <= MAX_PLAUSIBLE_DEPTH_MM
     codes = {f.code for f in est.flags}
     assert FlagCode.VALUE_CLAMPED in codes
+
+
+def test_near_top_down_coin_with_negative_band_surfaces_tilt_hint() -> None:
+    """Near-circular coin (aspect >= 0.95) + rib above coin top → actionable tilt message."""
+    # aspect = b/a = 140/145 ≈ 0.966 (near-top-down), coin top at y=10 (cy=150, b=140)
+    coin = CoinDetection(
+        ellipse=Ellipse(cx_px=200.0, cy_px=150.0, a_px=145.0, b_px=140.0, theta_rad=0.0),
+        fit_residual_px=0.5,
+        score=1.0,
+    )
+    est = estimate_depth(coin, rib_top_y_px=0.0, mm_per_px=0.08)
+    # band_px_signed = 0 - 10 = -10 < 0 → extra flag with tilt hint
+    tilt_flags = [f for f in est.flags if f.code is FlagCode.VALUE_CLAMPED and "tilt phone" in f.message]
+    assert tilt_flags, (
+        f"expected a tilt-hint VALUE_CLAMPED flag; got {[(f.code, f.message) for f in est.flags]}"
+    )
+    assert "near-top-down" in tilt_flags[0].message
+
+
+def test_oblique_coin_with_negative_band_flags_without_tilt_hint() -> None:
+    """Non-circular coin (aspect < 0.95) + rib above coin top → generic clamp flag, no tilt hint."""
+    # aspect = 24/145 ≈ 0.17 (very oblique) — not a top-down shot, geometry just happens to be off.
+    coin = CoinDetection(
+        ellipse=Ellipse(cx_px=200.0, cy_px=100.0, a_px=145.0, b_px=24.0, theta_rad=0.0),
+        fit_residual_px=0.5,
+        score=1.0,
+    )
+    est = estimate_depth(coin, rib_top_y_px=0.0, mm_per_px=0.08)
+    clamp_flags = [f for f in est.flags if f.code is FlagCode.VALUE_CLAMPED and "band negative" in f.message]
+    assert clamp_flags, "expected a band-negative VALUE_CLAMPED flag"
+    assert "tilt phone" not in clamp_flags[0].message
