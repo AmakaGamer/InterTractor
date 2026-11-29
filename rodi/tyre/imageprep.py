@@ -39,6 +39,11 @@ LOW_RES_LONG_EDGE_PX = 800  # guess: below this LOW_RESOLUTION is flagged but th
 VIEW_LONG_EDGE_PX = 1600  # plan section 3: overview and tile long edge
 TILE_FRACTION = 0.55  # plan section 3: 2x2 tiles of 55% x 55% -> 10% overlap
 JPEG_QUALITY = 85  # plan section 3
+ROTATION_FILL_RGB = (
+    128,
+    128,
+    128,
+)  # neutral grey corners after rotating a photo (no fake edges at the border)
 QUALITY_GREY_LONG_EDGE_PX = 1024  # plan section 3: grey copy used for the quality metrics
 BLUR_BELOW = 60.0  # guess, calibrate at step 6: variance of Laplacian on the 1024 px grey copy
 UNDEREXPOSED_MEAN_BELOW = 40.0  # guess, calibrate at step 6 (0-255 grey)
@@ -280,15 +285,28 @@ def tile_boxes(width_px: int, height_px: int) -> list[tuple[int, int, int, int]]
     return [(x, y, x + tw, y + th) for y in ys for x in xs]
 
 
-def build_views(prepared: PreparedImage, view_set: ViewSet = ViewSet.OVERVIEW_TILES) -> list[ImageInput]:
+def rotated_upright(img: Image.Image, clockwise_deg: float) -> Image.Image:
+    """``img`` turned clockwise by ``clockwise_deg`` (canvas expanded, corners filled neutral grey)."""
+    if clockwise_deg % 360 == 0:
+        return img
+    return img.rotate(
+        -clockwise_deg, resample=Image.Resampling.BICUBIC, expand=True, fillcolor=ROTATION_FILL_RGB
+    )
+
+
+def build_views(
+    prepared: PreparedImage, view_set: ViewSet = ViewSet.OVERVIEW_TILES, *, rotation_deg: float = 0.0
+) -> list[ImageInput]:
     """Overview first, then (only if the source long edge >= 1600 px) four full-res tiles TL, TR, BL, BR.
+
+    ``rotation_deg`` turns the full-res photo clockwise first (text made upright), so tiles keep full resolution.
 
     ``OVERVIEW`` is the overview alone (no tiles, no filter).
 
     ``ENHANCED`` applies CLAHE and ``SHARPENED`` greyscale + unsharp mask to every view, so each of the three
     view sets of one image has different bytes (a repeated request would only hit the cache and fake a vote).
     """
-    img = prepared.pixels
+    img = rotated_upright(prepared.pixels, rotation_deg)
     views = [_fit(img, VIEW_LONG_EDGE_PX)]
     if view_set is not ViewSet.OVERVIEW and max(img.size) >= VIEW_LONG_EDGE_PX:
         views.extend(_fit(img.crop(box), VIEW_LONG_EDGE_PX) for box in tile_boxes(*img.size))

@@ -65,6 +65,7 @@ def sread(
         size_line=reg(size),
         dot_line=reg(dot),
         markings=[region(m) for m in markings or []],
+        text_rotation_deg=0,
     )
 
 

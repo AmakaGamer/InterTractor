@@ -375,6 +375,36 @@ def combine_reads(reads: Sequence[ImageDecoding]) -> ImageDecoding:
     )
 
 
+def _prefer_group(first: GroupResult, upright: GroupResult) -> GroupResult:
+    if first.parsed and upright.parsed and first.key == upright.key:
+        return _combine_group([first, upright])  # two views agree: corroborated (support 2)
+    if not upright.parsed:
+        return first
+    if not first.parsed:
+        return upright
+    flag = Flag(
+        code=FlagCode.READS_DISAGREE,
+        message="upright re-read differs from the first read",
+        field=upright.kind,
+    )
+    return _scaled(upright, MAJORITY_FACTOR, [flag])
+
+
+def prefer_upright(first: ImageDecoding, upright: ImageDecoding) -> ImageDecoding:
+    """Combine a read of the photo with a read of the same photo turned so its text is upright (D-028).
+
+    Agreement corroborates; on a conflict the upright read wins (it saw the text the right way up) but keeps
+    ``reads_disagree`` and a lower confidence; a group only one read parsed is taken from that read.
+    """
+    return ImageDecoding(
+        first.sidewall_visible or upright.sidewall_visible,
+        first.image_problems | upright.image_problems,
+        _prefer_group(first.size, upright.size),
+        _prefer_group(first.dot, upright.dot),
+        upright.markings if upright.markings.parsed else first.markings,
+    )
+
+
 # --------------------------------------------------------------------------- image-level quality (imageprep)
 _FLAG_PROBLEM: Final[dict[FlagCode, ImageProblem]] = {
     FlagCode.BLURRY: ImageProblem.BLURRY,

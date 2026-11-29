@@ -49,6 +49,7 @@ def read(
         size_line=as_region(size),
         dot_line=as_region(dot),
         markings=[region(m) for m in markings or []],
+        text_rotation_deg=0,
     )
 
 
@@ -309,6 +310,7 @@ def test_arbitrary_region_text_never_crashes_and_result_validates(
             size_line=TextRegion(text=size, legibility=leg, confidence=0.9),
             dot_line=TextRegion(text=dot, legibility=leg, confidence=0.9),
             markings=[TextRegion(text=m, legibility=leg, confidence=0.9) for m in marks],
+            text_rotation_deg=0,
         )
         decoded = decode_read(r, reference_date=REF)
         needs_reread(decoded)
