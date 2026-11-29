@@ -330,3 +330,11 @@ Template:
   side listed as clean) and some crops are smeared by edge padding. Mock walk-arounds have no `l5/` images, so mock
   demos show "Imagen no disponible".
 
+## D-028 · L2: text at any angle: the model reports the turn, a second read sees the photo upright
+- **When / who:** Sun 2026-11-29 · A
+- **Status:** active (supersedes the default of D-024; measured with OpenAI gpt-5.4-mini; held-out of D-024 not re-run: it may be used once)
+- **Decision:** `SidewallRead.text_rotation_deg` (−180…180, clockwise turn that makes the main text read left to right upright; prompt `sidewall-v2`). New strategy `overview_tiles_upright` (now the default): when the first read reports a turn of ≥ `UPRIGHT_MIN_DEG` (20°) either way, the full-resolution photo is rotated by that angle (canvas expanded, grey corners) and read again (overview + tiles). `validate.prefer_upright`: agreement corroborates (support 2); a conflict is won by the upright read, scaled and flagged `reads_disagree`; a group only one read parsed comes from that read. Level photos still cost one call.
+- **Why:** sidewall text follows the circle, so in phone photos it is often vertical, upside down or slanted (both held-out DOT misses were 90° turns). On the 12 dev tyres, same prompt, per photo: width 74 → 81 %, rim 78 → 84 %, load index 55 → 59 %, speed 55 → 59 %, DOT week 40 → 60 %, year 44 → 56 %; 0 % confident-wrong; 1.5 calls per photo.
+- **Alternatives:** classic CV orientation (structure tensor of the edges): wrong on about half our photos (rim spokes, tread and ground dominate); sending 4 fixed rotations of every tile (4× tokens, still no slanted angles).
+- **Impact:** **All:** a turned photo costs one extra call. **C:** nothing to change; the capture hint "keep the text horizontal" stays useful but is no longer required.
+

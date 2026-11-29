@@ -32,7 +32,7 @@ Python ≥ 3.11. No GPU needed. Without API keys, L1 works fully; L2/L5 return `
 | `RODI_VLM_MODEL` | model id for that provider (never hardcoded; see "AI services used") |
 | `RODI_VLM_FALLBACK_PROVIDER`, `RODI_VLM_FALLBACK_MODEL` | optional second provider used automatically when the first is down (empty = none) |
 | `RODI_LLM_CACHE_DIR` | disk cache of model answers (default `data/cache/llm`, gitignored); a cache hit needs no network |
-| `RODI_L2_READ_STRATEGY` | L2 reads per photo: `overview_tiles` (default: one call with an overview + full-resolution tiles, D-024), `baseline` (adds a CLAHE re-read and a tie-break call), `overview`, `no_tiebreak`, `verify_always`; compared by `eval/l1l2_eval.py --variant` |
+| `RODI_L2_READ_STRATEGY` | L2 reads per photo: `overview_tiles_upright` (default: one call with an overview + full-resolution tiles, and a second call on the photo turned upright when its text is turned by ≥ 20°, D-028), `overview_tiles` (first call only, D-024), `baseline` (adds a CLAHE re-read and a tie-break call), `overview`, `no_tiebreak`, `verify_always`; compared by `eval/l1l2_eval.py --variant` |
 | `RODI_L5_CONDITION_CHECK` | experimental extra L5 call for faded lamps / missing hubcaps (default off; it did not help, see `docs/experiments/l5.md`) |
 
 ## Correction script (how levels 1–3 and 5 are graded)
@@ -79,15 +79,20 @@ marked `origin: "mock"`: never use it for grading.
   reason, never a fix-up.
 - **L2**: each sidewall photo passes an input gate (format, size, EXIF rotation, HEIC; blur, exposure, glare and
   resolution measured as flags), then one vision-model call sees an overview of the photo plus full-resolution tiles
-  and returns the size line, the DOT line and the markings in a strict JSON schema. Every region is re-checked by the
+  and returns the size line, the DOT line, the markings and the angle by which the text is turned. Sidewall text
+  follows the circle, so it is often vertical, upside down or slanted: when the turn is 20° or more, the
+  full-resolution photo is rotated by that angle (any angle) and read again; two agreeing reads corroborate each
+  other, and on a conflict the upright read wins but is flagged (D-028). Every region is re-checked by the
   L1 parser: an impossible value (week 54, unknown speed symbol, `?` in the text) is rejected, never repaired; a
   DOT close-up without the word "DOT" is still decoded, with lower confidence and a flag. With several photos of one
   tyre (app flow), the size is voted in two tiers (core size, then load/speed among the photos that agree on it), so
   one bad photo cannot veto the good ones (D-025, D-026). Unreadable → `unmeasurable` with the reason → manual entry.
   Accuracy on our own labelled set (17 tyres, 60 photos, taken by us with a phone, mostly in a car park at night; 12 tyres used for
   tuning, 5 held out). **Held-out, per photo (17 photos, measured once): width 83 %, aspect ratio 83 %, rim 92 %,
-  speed symbol 58 %, load index 42 %** (DOT: 0 of 2, both rotated 90° in the photo). Tuning set, per photo: width
-  77 %, load index 66 %, DOT year 56 %; per tyre with all its photos: width 83 %, aspect ratio 92 %. **0 % confident-wrong**: no
+  speed symbol 58 %, load index 42 %** (DOT: 0 of 2, both rotated 90° in the photo; measured before the upright
+  re-read, which targets exactly that). Tuning set, per photo, with the upright re-read: width 81 %, rim 84 %, speed
+  symbol 59 %, load index 59 %, DOT week 60 % / year 56 %; per tyre with all its photos: width 83 %, rim 83 %, speed
+  symbol 64 %, DOT week 71 %. **0 % confident-wrong**: no
   wrong value is ever given with confidence ≥ 0.85; when the model is unsure the field is left empty. Experiment
   history: `docs/experiments/l2.md`; labels format and capture protocol: `docs/sidewall-capture.md`.
 - **L3**: _B: method, capture protocol, accuracy._
