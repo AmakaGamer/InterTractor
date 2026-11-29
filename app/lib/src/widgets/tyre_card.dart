@@ -14,6 +14,15 @@ String positionLabel(TyrePosition p) => switch (p) {
   _ => p.wire.isEmpty ? '?' : p.wire,
 };
 
+/// Two-letter code of a wheel (DI / DD / TI / TD), the big label of a review row.
+String positionShort(TyrePosition p) => switch (p) {
+  TyrePosition.fl => Strings.posFlShort,
+  TyrePosition.fr => Strings.posFrShort,
+  TyrePosition.rr => Strings.posRrShort,
+  TyrePosition.rl => Strings.posRlShort,
+  _ => p.wire.isEmpty ? '?' : p.wire,
+};
+
 /// Spanish text for a known flag code; unknown codes fall back to a generic notice (raw codes are jargon).
 String flagLabel(Flag f) => switch (f.code) {
   'glare' => Strings.flagGlare,
@@ -42,91 +51,37 @@ class PendingSlot {
   final VoidCallback? onRetry;
 }
 
-class _Pending extends StatelessWidget {
-  const _Pending({
-    required this.pending,
-    required this.onEnter,
-    required this.prefix,
-  });
+/// Small primary action (yellow) of a review row or damage card. 40 dp tall, but the touch target stays 48 dp.
+ButtonStyle smallPrimaryStyle(BuildContext context) => FilledButton.styleFrom(
+  minimumSize: const Size(48, 40),
+  padding: const EdgeInsets.symmetric(horizontal: RodiSpace.m),
+  shape: RoundedRectangleBorder(
+    borderRadius: BorderRadius.circular(RodiRadius.s),
+  ),
+  tapTargetSize: MaterialTapTargetSize.padded,
+  textStyle: Theme.of(
+    context,
+  ).textTheme.labelLarge?.copyWith(fontSize: 14, fontWeight: FontWeight.w800),
+);
 
-  final PendingSlot? pending;
-  final VoidCallback? onEnter;
-  final String prefix;
-
-  @override
-  Widget build(BuildContext context) {
-    final p = pending;
-    if (p == null || p.progress == SlotProgress.processing) {
-      // Calm placeholder instead of a spinner: the row keeps its height, so the card does not jump when the
-      // result arrives.
-      return Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              const Icon(
-                Icons.hourglass_top,
-                size: 16,
-                color: RodiColors.steel,
-              ),
-              const SizedBox(width: RodiSpace.s),
-              Text(
-                Strings.noResultYet,
-                style: Theme.of(context).textTheme.bodySmall,
-              ),
-            ],
-          ),
-          const SizedBox(height: RodiSpace.s),
-          const _PlaceholderBar(widthFactor: 0.6),
-          const SizedBox(height: RodiSpace.xs + 2),
-          const _PlaceholderBar(widthFactor: 0.4),
-        ],
-      );
-    }
-    final failed = p.progress == SlotProgress.failed;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Row(
-          children: [
-            Icon(
-              failed ? Icons.error : Icons.no_photography,
-              size: 18,
-              color: failed ? RodiColors.danger : RodiColors.steel,
-            ),
-            const SizedBox(width: RodiSpace.s),
-            Text(
-              failed ? Strings.uploadFailed : Strings.noPhoto,
-              key: Key('$prefix-pending-text'),
-              style: Theme.of(context).textTheme.titleSmall,
-            ),
-          ],
-        ),
-        Wrap(
-          spacing: 8,
-          children: [
-            if (failed && p.onRetry != null)
-              FilledButton.icon(
-                key: Key('$prefix-retry'),
-                onPressed: p.onRetry,
-                icon: const Icon(Icons.refresh),
-                label: const Text(Strings.retry),
-                style: FilledButton.styleFrom(minimumSize: const Size(48, 48)),
-              ),
-            if (onEnter != null)
-              TextButton.icon(
-                key: Key('$prefix-manual'),
-                onPressed: onEnter,
-                icon: const Icon(Icons.edit),
-                label: const Text(Strings.enterManuallyBtn),
-                style: TextButton.styleFrom(minimumSize: const Size(48, 48)),
-              ),
-          ],
-        ),
-      ],
-    );
-  }
-}
+/// Small secondary action: soft fill, no outline.
+ButtonStyle smallSecondaryStyle(
+  BuildContext context, {
+  Color background = RodiColors.mist,
+}) => OutlinedButton.styleFrom(
+  backgroundColor: background,
+  foregroundColor: RodiColors.ink,
+  minimumSize: const Size(48, 40),
+  padding: const EdgeInsets.symmetric(horizontal: RodiSpace.m),
+  shape: RoundedRectangleBorder(
+    borderRadius: BorderRadius.circular(RodiRadius.s),
+  ),
+  side: BorderSide.none,
+  tapTargetSize: MaterialTapTargetSize.padded,
+  textStyle: Theme.of(
+    context,
+  ).textTheme.labelLarge?.copyWith(fontSize: 14, fontWeight: FontWeight.w800),
+);
 
 class _PlaceholderBar extends StatelessWidget {
   const _PlaceholderBar({required this.widthFactor});
@@ -147,8 +102,29 @@ class _PlaceholderBar extends StatelessWidget {
   );
 }
 
-/// One tyre: size/DOT and three zone depths with traffic light. Data + callbacks only (no API calls).
-class TyreCard extends StatelessWidget {
+/// What is wrong with one half of a tyre and what the receptionist can do about it.
+class _Fix {
+  const _Fix({
+    required this.reason,
+    required this.reasonKey,
+    required this.actions,
+    this.extra,
+    this.extraKey,
+  });
+
+  final String reason;
+  final Key? reasonKey;
+  final List<Widget> actions;
+
+  /// Second, quieter line (what the model read, when it could not decode it).
+  final String? extra;
+  final Key? extraKey;
+}
+
+/// One tyre as a compact review row (UI v2): wheel code + average depth, size line, the three zone depths with
+/// the worst in bold and a status badge. Rows that need action show an inline fix box with the reason and the
+/// actions; tapping the row opens the full breakdown. Data + callbacks only (no API calls).
+class TyreCard extends StatefulWidget {
   const TyreCard({
     super.key,
     required this.tyre,
@@ -156,6 +132,7 @@ class TyreCard extends StatelessWidget {
     this.onEnterDepths,
     this.sidewallPending,
     this.treadPending,
+    this.initiallyExpanded = false,
   });
 
   final TyreInspection tyre;
@@ -166,33 +143,578 @@ class TyreCard extends StatelessWidget {
   final VoidCallback? onEnterTyreCode;
   final VoidCallback? onEnterDepths;
 
+  /// Starts with the full breakdown open (the row key is `tyreToggle-<FL|FR|RL|RR>`).
+  final bool initiallyExpanded;
+
   @override
-  Widget build(BuildContext context) => Card(
-    child: Padding(
-      padding: const EdgeInsets.all(RodiSpace.l),
+  State<TyreCard> createState() => _TyreCardState();
+}
+
+class _TyreCardState extends State<TyreCard> {
+  late bool _open = widget.initiallyExpanded;
+
+  TyreInspection get _t => widget.tyre;
+
+  // ---- what needs fixing ---------------------------------------------------------------------------------
+
+  _Fix? _pendingFix(
+    String prefix,
+    PendingSlot? pending,
+    VoidCallback? onEnter,
+  ) {
+    if (pending == null || pending.progress == SlotProgress.processing) {
+      return null;
+    }
+    final failed = pending.progress == SlotProgress.failed;
+    final canRetry = failed && pending.onRetry != null;
+    return _Fix(
+      reason: failed ? Strings.uploadFailed : Strings.noPhoto,
+      reasonKey: Key('$prefix-pending-text'),
+      actions: [
+        if (canRetry)
+          _FixButton(
+            key: Key('$prefix-retry'),
+            icon: Icons.refresh_rounded,
+            label: Strings.retry,
+            primary: true,
+            onPressed: pending.onRetry,
+          ),
+        if (onEnter != null)
+          _FixButton(
+            key: Key('$prefix-manual'),
+            icon: Icons.edit_rounded,
+            label: Strings.enterManuallyBtn,
+            primary: !canRetry,
+            onPressed: onEnter,
+          ),
+      ],
+    );
+  }
+
+  /// Flag texts that are a reason to double-check (the "simulated data" notice is not one).
+  String _flagReasons(List<Flag> flags, String fallback) {
+    final labels = <String>{
+      for (final f in flags)
+        if (f.code != 'mock_data') flagLabel(f),
+    };
+    return labels.isEmpty ? fallback : labels.join(' · ');
+  }
+
+  _Fix? _sidewallFix() {
+    final r = _t.sidewall;
+    if (r == null) {
+      return _pendingFix(
+        'sidewall',
+        widget.sidewallPending,
+        widget.onEnterTyreCode,
+      );
+    }
+    final spec = r.spec;
+    final decoded = spec != null && hasDecodedField(spec);
+    final code = spec?.normalized;
+    final sizeRead = decoded && code != null && code.isNotEmpty;
+    if (!decoded || !sizeRead || r.status.needsManualEntry) {
+      final raw = spec?.raw.trim() ?? '';
+      final reason = (r.reason ?? '').isNotEmpty
+          ? r.reason!
+          : Strings.enterManually;
+      return _Fix(
+        reason: reason,
+        reasonKey: null,
+        extra: !sizeRead && raw.isNotEmpty
+            ? '${Strings.rawTextLabel}: $raw'
+            : null,
+        extraKey: const Key('rawSidewallText'),
+        actions: [
+          if (widget.onEnterTyreCode != null)
+            _FixButton(
+              key: const Key('enterTyreCode'),
+              icon: Icons.edit_rounded,
+              label: Strings.enterManuallyBtn,
+              primary: true,
+              onPressed: widget.onEnterTyreCode,
+            ),
+        ],
+      );
+    }
+    if (r.needsVerification) {
+      return _Fix(
+        reason: _flagReasons(r.flags, Strings.checkReading),
+        reasonKey: null,
+        actions: [
+          if (widget.onEnterTyreCode != null)
+            _FixButton(
+              key: const Key('editTyreCode'),
+              icon: Icons.edit_rounded,
+              label: Strings.edit,
+              primary: true,
+              onPressed: widget.onEnterTyreCode,
+            ),
+        ],
+      );
+    }
+    return null;
+  }
+
+  _Fix? _treadFix() {
+    final r = _t.tread;
+    if (r == null) {
+      return _pendingFix('tread', widget.treadPending, widget.onEnterDepths);
+    }
+    if (r.status.needsManualEntry) {
+      return _Fix(
+        reason: (r.reason ?? '').isNotEmpty ? r.reason! : Strings.notMeasured,
+        reasonKey: null,
+        actions: [
+          if (widget.onEnterDepths != null)
+            _FixButton(
+              key: const Key('enterDepths'),
+              icon: Icons.edit_rounded,
+              label: Strings.enterManuallyBtn,
+              primary: true,
+              onPressed: widget.onEnterDepths,
+            ),
+        ],
+      );
+    }
+    if (r.needsVerification) {
+      return _Fix(
+        reason: _flagReasons(r.flags, Strings.checkDepth),
+        reasonKey: null,
+        actions: [
+          if (widget.onEnterDepths != null)
+            _FixButton(
+              key: const Key('editDepths'),
+              icon: Icons.edit_rounded,
+              label: Strings.edit,
+              primary: true,
+              onPressed: widget.onEnterDepths,
+            ),
+        ],
+      );
+    }
+    return null;
+  }
+
+  // ---- row pieces ----------------------------------------------------------------------------------------
+
+  static bool _depthUsable(ZoneDepth? z) =>
+      z != null && !z.status.needsManualEntry && z.depthMm != null;
+
+  double? _average(TreadResult r) {
+    final mean = r.meanMm;
+    if (mean != null) return mean;
+    final values = [
+      for (final z in r.zones)
+        if (_depthUsable(z)) z.depthMm!,
+    ];
+    if (values.isEmpty) return null;
+    return values.reduce((a, b) => a + b) / values.length;
+  }
+
+  StatusBadge _badge() {
+    final r = _t.tread;
+    if (r == null) {
+      return switch (widget.treadPending?.progress) {
+        SlotProgress.failed => const StatusBadge(
+          label: Strings.uploadFailed,
+          icon: Icons.error_rounded,
+          color: RodiColors.illegal,
+          onColor: RodiColors.white,
+        ),
+        SlotProgress.empty => const StatusBadge(
+          label: Strings.noPhoto,
+          icon: Icons.no_photography_rounded,
+          color: RodiColors.unknown,
+          onColor: RodiColors.white,
+        ),
+        _ => const StatusBadge(
+          label: Strings.uploadProcessing,
+          icon: Icons.hourglass_top_rounded,
+          color: RodiColors.unknown,
+          onColor: RodiColors.white,
+        ),
+      };
+    }
+    return StatusBadge.category(r.status.needsManualEntry ? null : r.category);
+  }
+
+  Widget _sizeLine(BuildContext context) {
+    final text = Theme.of(context).textTheme;
+    final r = _t.sidewall;
+    if (r == null) {
+      final p = widget.sidewallPending?.progress;
+      if (p == null || p == SlotProgress.processing) {
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(Strings.noResultYet, style: text.bodySmall),
+            const SizedBox(height: RodiSpace.xs + 2),
+            const _PlaceholderBar(widthFactor: 0.6),
+          ],
+        );
+      }
+      return _unread(text);
+    }
+    final code = r.spec?.normalized;
+    if (r.spec != null &&
+        hasDecodedField(r.spec) &&
+        code != null &&
+        code.isNotEmpty) {
+      return Text(
+        code,
+        key: const Key('tyreCodeText'),
+        style: text.titleMedium,
+      );
+    }
+    return _unread(text);
+  }
+
+  Widget _unread(TextTheme text) => Text(
+    Strings.sizeUnread,
+    key: const Key('sizeNotRead'),
+    style: text.titleMedium?.copyWith(color: RodiColors.changeInk),
+  );
+
+  Widget _zonesLine(BuildContext context) {
+    final text = Theme.of(context).textTheme;
+    final r = _t.tread;
+    final muted = text.bodySmall!.copyWith(fontFeatures: tabularFigures);
+    if (r == null) {
+      final p = widget.treadPending?.progress;
+      if (p == null || p == SlotProgress.processing) {
+        return const Padding(
+          padding: EdgeInsets.only(top: RodiSpace.xs + 2),
+          child: _PlaceholderBar(widthFactor: 0.45),
+        );
+      }
+      return Text(Strings.notMeasured, style: muted);
+    }
+    if (r.status.needsManualEntry) {
+      return Text(Strings.notMeasured, style: muted);
+    }
+    final depths = [
+      for (final zone in [TreadZone.inner, TreadZone.centre, TreadZone.outer])
+        () {
+          final z = r.zoneOf(zone);
+          return _depthUsable(z) ? z!.depthMm : null;
+        }(),
+    ];
+    final measured = depths.whereType<double>();
+    final worst = measured.isEmpty ? null : measured.reduce(_min);
+    final age = _t.sidewall?.spec?.dot?.ageYears;
+    final bold = muted.copyWith(
+      color: RodiColors.ink,
+      fontWeight: FontWeight.w800,
+    );
+    return Text.rich(
+      TextSpan(
+        style: muted,
+        children: [
+          for (var i = 0; i < depths.length; i++) ...[
+            if (i > 0) const TextSpan(text: ' · '),
+            TextSpan(
+              text: depths[i] == null ? '–' : formatMmNum(depths[i]!),
+              style: depths[i] != null && depths[i] == worst ? bold : null,
+            ),
+          ],
+          const TextSpan(text: ' mm'),
+          if (age != null && age >= 0)
+            TextSpan(text: ' · ${Strings.ageYears(age.floor())}'),
+        ],
+      ),
+    );
+  }
+
+  static double _min(double a, double b) => a < b ? a : b;
+
+  // ---- detail (open row) ---------------------------------------------------------------------------------
+
+  bool get _sidewallDetail {
+    final r = _t.sidewall;
+    return r != null && r.spec != null && hasDecodedField(r.spec);
+  }
+
+  bool get _treadDetail {
+    final r = _t.tread;
+    return r != null && !r.status.needsManualEntry;
+  }
+
+  Widget _detail(BuildContext context, _Fix? swFix, _Fix? trFix) {
+    final text = Theme.of(context).textTheme;
+    final sw = _t.sidewall;
+    final tr = _t.tread;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(
+        RodiSpace.l,
+        0,
+        RodiSpace.l,
+        RodiSpace.l,
+      ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(
-            positionLabel(tyre.position),
-            style: Theme.of(context).textTheme.titleMedium,
+          const Divider(height: RodiSpace.l),
+          if (_sidewallDetail) ...[
+            TyreCodeBreakdown(
+              spec: sw!.spec!,
+              fieldConfidence: sw.fieldConfidence,
+            ),
+            const SizedBox(height: RodiSpace.xs),
+            _Badges(
+              needsVerification: sw.needsVerification,
+              origin: sw.origin,
+              flags: sw.flags,
+            ),
+            if (swFix == null && widget.onEnterTyreCode != null)
+              TextButton.icon(
+                key: const Key('editTyreCode'),
+                onPressed: widget.onEnterTyreCode,
+                icon: const Icon(Icons.edit, size: 16),
+                label: const Text(Strings.edit),
+              ),
+          ],
+          if (_sidewallDetail && _treadDetail)
+            const Divider(height: RodiSpace.xl),
+          if (_treadDetail) ...[
+            Text(Strings.treadSection, style: text.titleSmall),
+            const SizedBox(height: RodiSpace.s),
+            for (final (zone, label) in _zones)
+              _ZoneRow(label: label, zone: tr!.zoneOf(zone)),
+            const SizedBox(height: RodiSpace.xs),
+            _Badges(
+              needsVerification: tr!.needsVerification,
+              origin: tr.origin,
+              flags: tr.flags,
+            ),
+            if (trFix == null && widget.onEnterDepths != null)
+              TextButton.icon(
+                key: const Key('editDepths'),
+                onPressed: widget.onEnterDepths,
+                icon: const Icon(Icons.edit, size: 16),
+                label: const Text(Strings.edit),
+              ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  static const _zones = [
+    (TreadZone.inner, Strings.depthInner),
+    (TreadZone.centre, Strings.depthCentre),
+    (TreadZone.outer, Strings.depthOuter),
+  ];
+
+  // ---- build ---------------------------------------------------------------------------------------------
+
+  @override
+  Widget build(BuildContext context) {
+    final text = Theme.of(context).textTheme;
+    final swFix = _sidewallFix();
+    final trFix = _treadFix();
+    final hasDetail = _sidewallDetail || _treadDetail;
+    final tr = _t.tread;
+    final avg = tr == null || tr.status.needsManualEntry ? null : _average(tr);
+    final badge = _badge();
+    final fixes = [?swFix, ?trFix];
+    final label = [
+      positionLabel(_t.position),
+      if (avg != null) formatMm(avg),
+      badge.label,
+    ].join(', ');
+
+    final header = Padding(
+      padding: const EdgeInsets.fromLTRB(
+        RodiSpace.l,
+        RodiSpace.m,
+        RodiSpace.m,
+        RodiSpace.m,
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          SizedBox(
+            width: 52,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(positionShort(_t.position), style: text.headlineSmall),
+                const SizedBox(height: RodiSpace.xs),
+                Text(
+                  avg == null ? '–' : formatMm(avg),
+                  style: text.bodySmall?.copyWith(fontFeatures: tabularFigures),
+                ),
+              ],
+            ),
           ),
-          const SizedBox(height: RodiSpace.m),
-          _SidewallSection(
-            result: tyre.sidewall,
-            onEnter: onEnterTyreCode,
-            pending: sidewallPending,
+          const SizedBox(width: RodiSpace.m),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [_sizeLine(context), _zonesLine(context)],
+            ),
           ),
-          const Divider(height: RodiSpace.xl),
-          _TreadSection(
-            result: tyre.tread,
-            onEnter: onEnterDepths,
-            pending: treadPending,
+          const SizedBox(width: RodiSpace.s),
+          Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              badge,
+              if (hasDetail)
+                AnimatedRotation(
+                  turns: _open ? 0.5 : 0,
+                  duration: RodiMotion.of(context, RodiMotion.base),
+                  curve: RodiMotion.curve,
+                  child: const Icon(
+                    Icons.expand_more_rounded,
+                    color: RodiColors.steel,
+                  ),
+                ),
+            ],
           ),
         ],
       ),
-    ),
-  );
+    );
+
+    return Card(
+      clipBehavior: Clip.antiAlias,
+      child: AnimatedSize(
+        duration: RodiMotion.of(context, RodiMotion.base),
+        curve: RodiMotion.curve,
+        alignment: Alignment.topCenter,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Semantics(
+              button: hasDetail,
+              label: label,
+              hint: hasDetail
+                  ? (_open ? Strings.hideDetails : Strings.showDetails)
+                  : null,
+              excludeSemantics: true,
+              onTap: hasDetail ? () => setState(() => _open = !_open) : null,
+              child: InkWell(
+                key: Key('tyreToggle-${_t.position.wire}'),
+                onTap: hasDetail ? () => setState(() => _open = !_open) : null,
+                child: header,
+              ),
+            ),
+            for (final f in fixes)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(
+                  RodiSpace.l + 52 + RodiSpace.m,
+                  0,
+                  RodiSpace.l,
+                  RodiSpace.m,
+                ),
+                child: _FixBox(fix: f),
+              ),
+            if (_open && hasDetail) _detail(context, swFix, trFix),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Inline "what to do" box of a review row: orange-tinted, the reason and its actions.
+class _FixBox extends StatelessWidget {
+  const _FixBox({required this.fix});
+
+  final _Fix fix;
+
+  @override
+  Widget build(BuildContext context) {
+    final text = Theme.of(context).textTheme;
+    final reasonStyle = text.bodyMedium?.copyWith(
+      color: RodiColors.changeInk,
+      fontWeight: FontWeight.w500,
+      height: 1.3,
+    );
+    return Container(
+      padding: const EdgeInsets.all(RodiSpace.s + 2),
+      decoration: BoxDecoration(
+        color: RodiColors.changeSoft,
+        border: Border.all(color: RodiColors.changeLine, width: 1.5),
+        borderRadius: BorderRadius.circular(RodiRadius.s),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Padding(
+                padding: EdgeInsets.only(top: 1),
+                child: Icon(
+                  Icons.warning_amber_rounded,
+                  size: 18,
+                  color: RodiColors.changeInk,
+                ),
+              ),
+              const SizedBox(width: RodiSpace.s),
+              Expanded(
+                child: Text(fix.reason, key: fix.reasonKey, style: reasonStyle),
+              ),
+            ],
+          ),
+          if (fix.extra != null)
+            Padding(
+              padding: const EdgeInsets.only(
+                top: RodiSpace.xs,
+                left: 18 + RodiSpace.s,
+              ),
+              child: Text(
+                fix.extra!,
+                key: fix.extraKey,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: text.bodySmall?.copyWith(color: RodiColors.changeInk),
+              ),
+            ),
+          if (fix.actions.isNotEmpty) ...[
+            const SizedBox(height: RodiSpace.s),
+            Wrap(
+              spacing: RodiSpace.s,
+              runSpacing: RodiSpace.xs,
+              children: fix.actions,
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+/// Small action button inside a fix box; the first one is the yellow primary.
+class _FixButton extends StatelessWidget {
+  const _FixButton({
+    super.key,
+    required this.icon,
+    required this.label,
+    required this.primary,
+    required this.onPressed,
+  });
+
+  final IconData icon;
+  final String label;
+  final bool primary;
+  final VoidCallback? onPressed;
+
+  @override
+  Widget build(BuildContext context) => primary
+      ? FilledButton.icon(
+          onPressed: onPressed,
+          icon: Icon(icon, size: 18),
+          label: Text(label),
+          style: smallPrimaryStyle(context),
+        )
+      : OutlinedButton.icon(
+          onPressed: onPressed,
+          icon: Icon(icon, size: 18),
+          label: Text(label),
+          style: smallSecondaryStyle(context, background: RodiColors.white),
+        );
 }
 
 class _Badges extends StatelessWidget {
@@ -220,10 +742,11 @@ class _Badges extends StatelessWidget {
             avatar: Icon(
               Icons.error_outline,
               size: 16,
-              color: RodiColors.change,
+              color: RodiColors.changeInk,
             ),
             label: Text(Strings.needsVerification),
-            side: BorderSide(color: RodiColors.change),
+            side: BorderSide(color: RodiColors.changeLine),
+            backgroundColor: RodiColors.changeSoft,
             visualDensity: VisualDensity.compact,
           ),
         if (originText != null)
@@ -234,184 +757,6 @@ class _Badges extends StatelessWidget {
           ),
         for (final l in labels)
           Chip(label: Text(l), visualDensity: VisualDensity.compact),
-      ],
-    );
-  }
-}
-
-class _Unmeasured extends StatelessWidget {
-  const _Unmeasured({
-    required this.reason,
-    required this.onEnter,
-    required this.buttonKey,
-  });
-
-  final String? reason;
-  final VoidCallback? onEnter;
-  final Key buttonKey;
-
-  @override
-  Widget build(BuildContext context) => Column(
-    crossAxisAlignment: CrossAxisAlignment.start,
-    children: [
-      Row(
-        children: [
-          const Icon(Icons.help_outline, size: 18, color: RodiColors.unknown),
-          const SizedBox(width: RodiSpace.s),
-          Text(
-            Strings.notMeasured,
-            style: Theme.of(context).textTheme.titleSmall,
-          ),
-        ],
-      ),
-      if (reason != null && reason!.isNotEmpty)
-        Text(reason!, style: Theme.of(context).textTheme.bodySmall),
-      if (onEnter != null)
-        TextButton.icon(
-          key: buttonKey,
-          onPressed: onEnter,
-          icon: const Icon(Icons.edit),
-          label: const Text(Strings.enterManuallyBtn),
-        ),
-    ],
-  );
-}
-
-class _SidewallSection extends StatelessWidget {
-  const _SidewallSection({
-    required this.result,
-    required this.onEnter,
-    required this.pending,
-  });
-
-  final TyreCodeResult? result;
-  final VoidCallback? onEnter;
-  final PendingSlot? pending;
-
-  @override
-  Widget build(BuildContext context) {
-    final r = result;
-    if (r == null) {
-      return _Pending(pending: pending, onEnter: onEnter, prefix: 'sidewall');
-    }
-    final spec = r.spec;
-    // Nothing decoded (or an error/unmeasurable result): manual entry, as before.
-    if (spec == null || !hasDecodedField(spec)) {
-      return _Unmeasured(
-        reason: r.reason,
-        onEnter: onEnter,
-        buttonKey: const Key('enterTyreCode'),
-      );
-    }
-    final theme = Theme.of(context).textTheme;
-    final code = spec.normalized;
-    final sizeRead = code != null && code.isNotEmpty;
-    final raw = spec.raw.trim();
-    // A partial read (e.g. DOT only) still offers the manual-entry button with its usual key.
-    final partial = r.status.needsManualEntry || !sizeRead;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        if (sizeRead)
-          Text(code, key: const Key('tyreCodeText'), style: theme.titleLarge)
-        else
-          Text(
-            Strings.sizeNotRead,
-            key: const Key('sizeNotRead'),
-            style: theme.titleMedium?.copyWith(color: RodiColors.unknown),
-          ),
-        const SizedBox(height: RodiSpace.s),
-        TyreCodeBreakdown(spec: spec, fieldConfidence: r.fieldConfidence),
-        // What the model saw, only when it could not be decoded: helps the receptionist type it in.
-        if (!sizeRead && raw.isNotEmpty)
-          Padding(
-            padding: const EdgeInsets.only(top: RodiSpace.xs),
-            child: Text(
-              '${Strings.rawTextLabel}: $raw',
-              key: const Key('rawSidewallText'),
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
-              style: theme.bodySmall?.copyWith(color: RodiColors.unknown),
-            ),
-          ),
-        const SizedBox(height: RodiSpace.xs),
-        _Badges(
-          needsVerification: r.needsVerification,
-          origin: r.origin,
-          flags: r.flags,
-        ),
-        if (onEnter != null)
-          TextButton.icon(
-            key: Key(partial ? 'enterTyreCode' : 'editTyreCode'),
-            onPressed: onEnter,
-            icon: const Icon(Icons.edit, size: 16),
-            label: Text(partial ? Strings.enterManuallyBtn : Strings.edit),
-          ),
-      ],
-    );
-  }
-}
-
-class _TreadSection extends StatelessWidget {
-  const _TreadSection({
-    required this.result,
-    required this.onEnter,
-    required this.pending,
-  });
-
-  final TreadResult? result;
-  final VoidCallback? onEnter;
-  final PendingSlot? pending;
-
-  static const _zones = [
-    (TreadZone.inner, Strings.depthInner),
-    (TreadZone.centre, Strings.depthCentre),
-    (TreadZone.outer, Strings.depthOuter),
-  ];
-
-  @override
-  Widget build(BuildContext context) {
-    final r = result;
-    if (r == null) {
-      return _Pending(pending: pending, onEnter: onEnter, prefix: 'tread');
-    }
-    if (r.status.needsManualEntry) {
-      return _Unmeasured(
-        reason: r.reason,
-        onEnter: onEnter,
-        buttonKey: const Key('enterDepths'),
-      );
-    }
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Row(
-          children: [
-            Expanded(
-              child: Text(
-                Strings.treadSection,
-                style: Theme.of(context).textTheme.titleSmall,
-              ),
-            ),
-            TrafficLight(category: r.category),
-          ],
-        ),
-        const SizedBox(height: RodiSpace.s),
-        for (final (zone, label) in _zones)
-          _ZoneRow(label: label, zone: r.zoneOf(zone)),
-        const SizedBox(height: RodiSpace.xs),
-        _Badges(
-          needsVerification: r.needsVerification,
-          origin: r.origin,
-          flags: r.flags,
-        ),
-        if (onEnter != null)
-          TextButton.icon(
-            key: const Key('editDepths'),
-            onPressed: onEnter,
-            icon: const Icon(Icons.edit, size: 16),
-            label: const Text(Strings.edit),
-          ),
       ],
     );
   }
@@ -443,7 +788,7 @@ class _ZoneRow extends StatelessWidget {
             Icon(
               categoryIcon(z!.category),
               size: 16,
-              color: categoryColor(z.category),
+              color: categoryInk(z.category),
             ),
         ],
       ),

@@ -27,26 +27,31 @@ Future<String> _fakeStage(ReportPdf pdf) async => '/tmp/${pdf.filename}';
 
 void main() {
   group('staged PDF folder', () {
-    test('staging twice leaves only the newest file; clear removes it', () async {
-      final base = await Directory.systemTemp.createTemp('rodi_share_test');
-      addTearDown(() => base.delete(recursive: true));
-      final first = await stagePdfIn(
-        base,
-        const ReportPdf(filename: 'a.pdf', bytes: [1]),
-      );
-      final second = await stagePdfIn(
-        base,
-        const ReportPdf(filename: 'b.pdf', bytes: [2]),
-      );
-      expect(File(first).existsSync(), isFalse);
-      expect(File(second).existsSync(), isTrue);
-      final dir = Directory('${base.path}${Platform.pathSeparator}$shareFolderName');
-      expect(dir.listSync(), hasLength(1));
+    test(
+      'staging twice leaves only the newest file; clear removes it',
+      () async {
+        final base = await Directory.systemTemp.createTemp('rodi_share_test');
+        addTearDown(() => base.delete(recursive: true));
+        final first = await stagePdfIn(
+          base,
+          const ReportPdf(filename: 'a.pdf', bytes: [1]),
+        );
+        final second = await stagePdfIn(
+          base,
+          const ReportPdf(filename: 'b.pdf', bytes: [2]),
+        );
+        expect(File(first).existsSync(), isFalse);
+        expect(File(second).existsSync(), isTrue);
+        final dir = Directory(
+          '${base.path}${Platform.pathSeparator}$shareFolderName',
+        );
+        expect(dir.listSync(), hasLength(1));
 
-      await clearStagedPdfsIn(base);
-      expect(dir.existsSync(), isFalse);
-      await clearStagedPdfsIn(base); // nothing to clear: no error
-    });
+        await clearStagedPdfsIn(base);
+        expect(dir.existsSync(), isFalse);
+        await clearStagedPdfsIn(base); // nothing to clear: no error
+      },
+    );
   });
 
   group('ReportView parsing', () {
@@ -210,8 +215,9 @@ void main() {
       expect(find.byKey(const Key('badge-change')), findsWidgets);
       expect(find.byIcon(Icons.warning_amber_rounded), findsWidgets);
       expect(find.byIcon(Icons.check_circle), findsWidgets);
-      expect(find.text('4,8 mm', skipOffstage: false), findsOneWidget);
-      expect(find.text('Taller Demo'), findsOneWidget);
+      // The depth appears on the tyre map and in the tyre row.
+      expect(find.text('4,8 mm', skipOffstage: false), findsNWidgets(2));
+      expect(find.textContaining('Taller Demo'), findsOneWidget);
       expect(find.byKey(const Key('mockBanner')), findsNothing);
     });
 
@@ -227,7 +233,7 @@ void main() {
 
     testWidgets('toggle to Català shows the server Catalan texts', (t) async {
       await pump(t);
-      await t.tap(find.text('Català'));
+      await t.tap(find.text('CA'));
       await t.pumpAndSettle();
       expect(fake.calls, contains('getReport ca'));
       expect(find.text('Eix posterior: Canviar'), findsOneWidget);
@@ -285,6 +291,9 @@ void main() {
 
     testWidgets('Nueva inspección calls back', (t) async {
       await pump(t);
+      // "Nueva inspección" sits at the end of the scroll.
+      await t.ensureVisible(find.byKey(const Key('newInspection')));
+      await t.pump();
       await t.tap(find.byKey(const Key('newInspection')));
       expect(newInspections, 1);
     });

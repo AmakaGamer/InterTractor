@@ -6,9 +6,11 @@ import 'package:rodi_vision/main.dart';
 import 'package:rodi_vision/src/api/api_client.dart';
 import 'package:rodi_vision/src/models/models.dart';
 import 'package:rodi_vision/src/report/sharer.dart';
+import 'package:rodi_vision/src/screens/intake_screen.dart';
 import 'package:rodi_vision/src/state/inspection_controller.dart';
 import 'package:rodi_vision/src/state/upload_queue.dart';
 
+import 'fakes/capture_helpers.dart';
 import 'fakes/fake_capture_service.dart';
 import 'fakes/fake_queue_store.dart';
 import 'fakes/fake_rodi_api.dart';
@@ -16,6 +18,16 @@ import 'fakes/intake_fixtures.dart';
 import 'fakes/report_fixtures.dart';
 
 const _fast = Duration(milliseconds: 10);
+
+/// Instruction in the single banner at the top of the review screen.
+String _hint(WidgetTester t) => t
+    .widget<Text>(
+      find.descendant(
+        of: find.byKey(const Key('review-hint')),
+        matching: find.byType(Text),
+      ),
+    )
+    .data!;
 
 TyreCodeResult _code(String text) => TyreCodeResult(
   status: ResultStatus.ok,
@@ -160,16 +172,10 @@ void main() {
     );
     await t.tap(find.text('Continuar'));
     await pumpFor(t, 200);
-    await t.tap(
-      find.widgetWithText(FilledButton, 'Saltar datos'),
-    ); // empty vehicle form
+    await t.tap(find.byKey(const Key('vehicleSkip'))); // empty vehicle form
     await pumpFor(t, 200);
     afterVehicle?.call();
-    for (var i = 0; i < 8; i++) {
-      await t.tap(find.byKey(const Key('shutter')));
-      await t.pump();
-      await t.pump(const Duration(milliseconds: 50));
-    }
+    await takeAllPhotos(t);
     await t.tap(find.byKey(const Key('record-toggle')));
     await t.pump();
     await t.pump(const Duration(seconds: 1));
@@ -203,7 +209,7 @@ void main() {
       await t.ensureVisible(find.byKey(const Key('openIntake')));
       await t.tap(find.byKey(const Key('openIntake')));
       await pumpFor(t, 300);
-      expect(find.text('Hoja de recepción del vehículo'), findsOneWidget);
+      expect(find.byType(IntakeScreen), findsOneWidget);
       expect(api.calls, contains('getIntake'));
       await t.tap(find.byTooltip('Back').last);
       await pumpFor(t, 300);
@@ -268,20 +274,18 @@ void main() {
     'capture to review: processing, results, manual tread, damage reject, finalize',
     (t) async {
       await runToReview(t);
-      // Jobs have not produced results yet: placeholders, finalize blocked by in-flight uploads.
-      expect(find.byKey(const Key('tyre-FL')), findsOneWidget);
-      expect(find.text('Procesando...'), findsWidgets);
-      expect(find.text('Procesando vídeo...'), findsOneWidget);
-      expect(
-        t.widget<FilledButton>(find.byKey(const Key('finalize'))).onPressed,
-        isNull,
-      );
-      expect(find.byKey(const Key('pendingWarning')), findsOneWidget);
+      // Jobs have not produced results yet and nothing failed: the wheel loader, no rows, no Finalizar yet.
+      expect(find.byKey(const Key('reviewLoading')), findsOneWidget);
+      expect(find.text('Leyendo los neumáticos'), findsOneWidget);
+      expect(find.byKey(const Key('tyre-FL')), findsNothing);
+      expect(find.byKey(const Key('finalize')), findsNothing);
+      expect(find.byKey(const Key('summaryPending')), findsOneWidget);
 
       await finish(t, _results());
       expect(api.uploads.length, 9);
+      expect(find.byKey(const Key('reviewLoading')), findsNothing);
       expect(find.text('3 de 4 neumáticos completos'), findsOneWidget);
-      expect(find.text('3 por verificar'), findsOneWidget);
+      expect(_hint(t), contains('3 puntos'));
       expect(find.byKey(const Key('damage-d1')), findsOneWidget);
       expect(
         t.widget<FilledButton>(find.byKey(const Key('finalize'))).onPressed,
@@ -310,7 +314,7 @@ void main() {
       await pumpFor(t, 200);
       expect(api.calls, contains('patchDamage d1 rejected'));
       expect(find.text('Rechazado'), findsOneWidget);
-      expect(find.text('1 por verificar'), findsOneWidget);
+      expect(_hint(t), contains('el punto marcado'));
 
       api.reports[ReportLang.es] = reportFixture(ReportLang.es);
       await t.tap(find.byKey(const Key('finalize')));
@@ -324,7 +328,7 @@ void main() {
       await t.tap(find.byKey(const Key('newInspection')));
       await pumpFor(t, 1000);
       expect(
-        find.text('Saltar datos'),
+        find.byKey(const Key('vehicleSkip')),
         findsOneWidget,
         reason: 'back to a fresh vehicle screen',
       );
@@ -367,7 +371,7 @@ void main() {
         await t.tap(find.byKey(const Key('leave-exit')));
         await pumpFor(t, 500);
       }
-      await t.tap(find.widgetWithText(FilledButton, 'Saltar datos'));
+      await t.tap(find.byKey(const Key('vehicleSkip')));
       await pumpFor(t, 500);
       expect(find.text('Ya hay una inspección en curso'), findsOneWidget);
       await t.tap(find.text('Continuar inspección'));
@@ -380,7 +384,7 @@ void main() {
       await t.tap(find.byKey(const Key('newInspection')));
       await pumpFor(t, 1000);
       expect(cleared, 1);
-      expect(find.text('Saltar datos'), findsOneWidget);
+      expect(find.byKey(const Key('vehicleSkip')), findsOneWidget);
       await teardown(t);
     },
   );

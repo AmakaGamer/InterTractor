@@ -5,6 +5,7 @@ import 'package:http/testing.dart';
 import 'package:rodi_vision/src/api/api_client.dart';
 import 'package:rodi_vision/src/screens/connection_screen.dart';
 import 'package:rodi_vision/src/theme/rodi_theme.dart';
+import 'package:rodi_vision/src/widgets/eu_plate.dart';
 
 Widget _app(MockClient mock, {VoidCallback? onContinue}) => MaterialApp(
   theme: rodiLightTheme,
@@ -22,8 +23,8 @@ void main() {
         onContinue: () {},
       ),
     );
-    expect(find.text('RODI'), findsOneWidget);
-    expect(find.text('Rodi Vision'), findsOneWidget);
+    expect(find.byType(RodiLogo), findsOneWidget);
+    expect(find.textContaining('menos de 3 minutos'), findsOneWidget);
     expect(find.byType(FilledButton), findsOneWidget);
     expect(find.widgetWithText(FilledButton, 'Continuar'), findsOneWidget);
   });
@@ -50,5 +51,7 @@ void main() {
     await t.pumpAndSettle();
     expect(find.byKey(const Key('connectionError')), findsNothing);
     expect(find.byKey(const Key('connectionOk')), findsOneWidget);
+    // The word carries the state; the green dot only underlines it.
+    expect(find.text('Conectado · API 0.1.0'), findsOneWidget);
   });
 }

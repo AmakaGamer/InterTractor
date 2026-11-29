@@ -358,6 +358,8 @@ void main() {
     expect(find.byKey(const Key('intakeCard')), findsNothing);
     await pumpReport(() => opened++);
     expect(find.text('Hoja de recepción y firma'), findsOneWidget);
+    await t.ensureVisible(find.byKey(const Key('intakeCard')));
+    await t.pump();
     await t.tap(find.byKey(const Key('intakeCard')));
     expect(opened, 1);
   });

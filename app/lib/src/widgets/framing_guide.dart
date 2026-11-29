@@ -23,7 +23,7 @@ Rect guideRect(TyreShotKind kind, Size size) {
   );
 }
 
-/// One-line instruction shown under the frame.
+/// One-line instruction shown as a pill at the bottom of the preview.
 String guideHint(TyreShotKind kind) => switch (kind) {
   TyreShotKind.sidewall => Strings.guideSidewall,
   TyreShotKind.tread => Strings.guideTread,
@@ -60,7 +60,7 @@ class FramingGuide extends StatelessWidget {
                   Positioned(
                     left: RodiSpace.xl,
                     right: RodiSpace.xl,
-                    top: frame.bottom + RodiSpace.m,
+                    bottom: RodiSpace.l,
                     child: Center(
                       child: FadeSwap(
                         value: kind,

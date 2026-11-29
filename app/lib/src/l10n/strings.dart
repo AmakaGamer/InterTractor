@@ -424,4 +424,164 @@ abstract final class Strings {
     'glare' => 'Cambia un poco el ángulo para evitar el brillo.',
     _ => 'Repítela para que el sistema pueda leerla.',
   };
+
+  // ==== UI v2: capture + video (agent C) ====
+  static const camClose = 'Salir';
+  static const camNext = 'Siguiente';
+  static const camNextNeedPhoto = 'Haz 1 foto';
+  static const camNextVideo = 'Vídeo 360°';
+  static const camPosFlNext = 'Del. izq.';
+  static const camPosFrNext = 'Del. der.';
+  static const camPosRlNext = 'Tras. izq.';
+  static const camPosRrNext = 'Tras. der.';
+  static const camTrayEmpty = 'Pulsa el disparador';
+  static const camPhotosAllDone =
+      'Todas las fotos hechas · toca una rueda para cambiar';
+  static const camCarMapLabel = 'Coche visto desde arriba';
+  static const camWalkRingLabel = 'Progreso de la vuelta';
+  static const camVideoChip = 'Vídeo 360°';
+  static const camReview = 'Revisar';
+  static const camReviewAfterLap = 'Tras 1 vuelta';
+  static const camReviewReady = 'Vídeo listo';
+
+  static String camPhotosLeftTap(int count) =>
+      '${photosLeft(count)} · toca una rueda para cambiar';
+
+  static String camTrayMore(int count) =>
+      '${shotsOfSlot(count)}. Otra con el disparador';
+
+  // ==== UI v2: review + connection + vehicle (agent V) ====
+  static const skipShort = 'Saltar';
+  static const vehicleHeadline = '¿Qué coche entra?';
+  static const plateHint = '0000 BBB';
+  static const allSent = 'Todo enviado';
+  static const bodyworkSection = 'Carrocería';
+  static const bodyworkSub =
+      'Detectado en el vídeo. Confirma lo que ves en el coche.';
+  static const finalizeAndReport = 'Finalizar y ver informe';
+  static const reviewSheetShort = 'Hoja';
+  static const diffLinkTitle = 'Comparar con la entrada';
+  static const diffLinkSub = 'Qué daños son nuevos desde la inspección anterior';
+  static const sizeUnread = 'Medida sin leer';
+  static const checkReading = 'Comprueba esta lectura.';
+  static const checkDepth = 'Comprueba la profundidad.';
+  static const showDetails = 'Ver detalles';
+  static const hideDetails = 'Ocultar detalles';
+  static const photoMissing = 'Sin imagen';
+  static String videoAt(String time) => 'vídeo $time';
+  static const loadingTitle = 'Leyendo los neumáticos';
+  static const loadingSteps = [
+    'Subiendo fotos y vídeo',
+    'Leyendo el código del flanco',
+    'Midiendo el dibujo',
+    'Revisando la carrocería',
+    'Preparando la revisión',
+  ];
+
+  // ==== UI v2: report + intake + signature + diff (agent R) ====
+  static const brandLogoLabel = 'RODI Motor Services';
+
+  // Report (customer)
+  static const reportLangEsShort = 'ES';
+  static const reportLangCaShort = 'CA';
+  static const reportLoadingTitle = 'Preparando el informe';
+  static const reportErrorTitle = 'No se pudo preparar el informe';
+  static const reportRecommended = 'Recomendado en esta visita';
+  static const reportDepthTitle = 'Dibujo que queda en cada rueda';
+  static const reportDepthSub =
+      'Cuanto más llena la rueda, más dibujo. Uno nuevo tiene unos 8 mm.';
+  static const reportMapLabel =
+      'Plano del coche con la profundidad de cada neumático';
+  static const reportFront = 'DELANTE';
+  static const reportTyresTitle = 'Rueda por rueda';
+  static const reportBodyTitle = 'Carrocería';
+  static String reportBodyCount(int n) => n == 1
+      ? 'Carrocería: 1 marca al recibirlo'
+      : 'Carrocería: $n marcas al recibirlo';
+  static const reportLinkSubUnsigned =
+      'Fotos de cada marca · pendiente de firma';
+  static const reportLinkSubSigned = 'Fotos de cada marca · firmada';
+  static const reportExpandTyre = 'Ver el detalle de esta rueda';
+  static const reportCollapseTyre = 'Ocultar el detalle de esta rueda';
+  static const reportNotMeasured = 'Sin medir';
+
+  // Depth gauge
+  static const gaugeFront = 'Delanteras';
+  static const gaugeRear = 'Traseras';
+  static const gaugeIllegal = 'Ilegal';
+  static const gaugeChange = 'Cambiar';
+  static const gaugePlan = 'Planificar';
+  static const gaugeOk = 'Correcto';
+  static const gaugeIllegalRange = 'menos de 1,6 mm';
+  static const gaugeChangeRange = '1,6 a 3 mm';
+  static const gaugePlanRange = '3 a 4 mm';
+  static const gaugeOkRange = '4 mm o más';
+  static const gaugeLabel = 'Escala de 0 a 8 milímetros de dibujo';
+
+  // Tread profile
+  static const zoneInner = 'Interior';
+  static const zoneCentre = 'Centro';
+  static const zoneOuter = 'Exterior';
+  static const zoneMin = 'Mínimo';
+  static const profileNew = 'nuevo 8';
+  static const profileLegal = 'legal 1,6';
+  static const profileLabel = 'Corte del dibujo del neumático';
+
+  // Sidewall code under each part
+  static const codeWidthUnit = 'mm de ancho';
+  static const codeProfileUnit = '% de alto';
+  static const codeRimUnit = 'pulgadas';
+  static const codeLoadWord = 'carga';
+  static const codeSpeedWord = 'velocidad';
+  static String codeKg(int kg) => '$kg kg';
+  static String codeKmh(int kmh) => '$kmh km/h';
+
+  // Age
+  static const ageUnitOne = 'año';
+  static const ageUnitMany = 'años';
+  static String ageMadeIn(int week, int year, String dot) =>
+      'Fabricado en la semana $week de $year (DOT $dot).';
+  static const ageAdviceTitle = 'Más de 6 años:';
+  static const ageAdviceBody =
+      ' la goma se endurece aunque quede dibujo. Conviene revisarlo.';
+
+  // Damage plan
+  static const planFront = 'DELANTE →';
+  static String planLabel(int n) => n == 1
+      ? 'Plano del coche con 1 desperfecto'
+      : 'Plano del coche con $n desperfectos';
+  static const planLabelNone = 'Plano del coche sin desperfectos marcados';
+
+  // Intake sheet
+  static const intakeHeadline = 'Estado de entrada';
+  static const intakeLoadingTitle = 'Preparando la hoja';
+  static const intakeErrorTitle = 'No se pudo abrir la hoja';
+  static const intakeDataTitle = 'Datos y conformidad';
+  static const intakeObservationsHint =
+      'Ej.: el cliente avisa de un ruido al frenar';
+  static const intakeSharePdfShort = 'Compartir PDF';
+  static const intakeNoDamagesTitle = 'Sin desperfectos';
+
+  // Signature
+  static String signSummary(String? customer, String? plate, int damages) =>
+      [
+        if (customer != null && customer.isNotEmpty) customer,
+        if (plate != null && plate.isNotEmpty) plate,
+        damages == 1 ? '1 desperfecto anotado' : '$damages desperfectos anotados',
+      ].join(' · ');
+  static const signHere = 'Firme aquí';
+  static const signAreaLabel = 'Recuadro para la firma del cliente';
+
+  // Check-in vs check-out
+  static const diffLoading = 'Comparando las dos vueltas';
+  static const diffErrorTitle = 'No se pudo comparar';
+  static const diffNone = 'Ninguno.';
+  static const diffChipNew = 'Nuevo';
+  static const diffChipSame = 'Igual';
+  static const diffChipNotSeen = 'No visto';
+  static String diffHeadline(int newCount) => switch (newCount) {
+    0 => diffNoneNew,
+    1 => '1 daño nuevo desde la entrada',
+    _ => '$newCount daños nuevos desde la entrada',
+  };
 }
