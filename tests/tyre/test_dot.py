@@ -200,3 +200,26 @@ def test_three_digit_token_followed_by_service_is_not_a_date() -> None:
     r = _parse("DOT 4B2X 345 91V")
     assert r.dot.week is None
     assert r.span[1] < len("DOT 4B2X 345 91V") - 3
+
+
+def test_extra_four_digit_group_before_the_date_is_skipped() -> None:
+    # Some TINs carry a 4-digit code before the date; "5504" has an impossible week, the date is "0725".
+    d = _parse("DOT 110UT 5504 0725").dot
+    assert (d.week, d.year) == (7, 2025)
+
+
+def test_comma_between_dot_groups_does_not_end_the_code() -> None:
+    d = _parse("DOT 11QUT , 0725").dot
+    assert (d.week, d.year) == (7, 2025)
+
+
+def test_valid_date_followed_by_four_digits_keeps_the_first_date() -> None:
+    # "3423" is a valid week/year: a following 4-digit number (e.g. an approval code) is not part of the DOT.
+    d = _parse("DOT 4B2X 3423 1234").dot
+    assert (d.week, d.year) == (34, 2023)
+
+
+def test_bad_week_without_a_following_group_is_still_flagged() -> None:
+    r = _parse("DOT 110UT 5504")
+    assert r.dot.week is None
+    assert FlagCode.OUT_OF_RANGE in _codes(r)

@@ -26,7 +26,7 @@ FREE_TEXT_CONFIDENCE = 0.8  # plant/size/options are free text we cannot validat
 
 # "DOT", "D.O.T.", "D0T", "DOT:"; not preceded by a letter. Glued bodies (DOT4B2X3423) are allowed.
 _KEYWORD_RE = re.compile(r"(?<![A-Za-z])D\.?[O0]\.?T\b\.?:?|(?<![A-Za-z])D\.?[O0]\.?T(?=\d)", re.IGNORECASE)
-_TOKEN_RE = re.compile(r"[\s:\-]*([A-Za-z0-9][A-Za-z0-9.]*)")
+_TOKEN_RE = re.compile(r"[\s:,\-]*([A-Za-z0-9][A-Za-z0-9.]*)")
 _DIGIT_LIKE = frozenset("0123456789OoIli|SsBZz")
 # A token that starts a tyre size (205/55..., 205 R16, 205ZR17, 20555R16, P205/...): it can never belong to a DOT.
 _SIZE_START_RE = re.compile(r"(?:LT|P|T)?\d{3}(?:\s*/|\s*Z?R\s*\d{2})|\d{5}\s*Z?R\s*\d{2}", re.IGNORECASE)
@@ -115,9 +115,20 @@ def _collect_body(text: str, start: int, stop_words: Collection[str]) -> tuple[l
         tokens.append(token)
         total += len(token)
         pos = match.end()
-        if _looks_like_date_token(token) or three_digit:
+        if three_digit or (_looks_like_date_token(token) and not _date_follows_bad_week(token, text, pos)):
             break
     return tokens, pos
+
+
+def _date_follows_bad_week(token: str, text: str, pos: int) -> bool:
+    """True when ``token`` is 4 digits with an impossible week and the next token is another 4-digit group.
+
+    Some TINs carry an extra 4-character code before the date (``DOT 110UT 5504 0725``): the date is the last group.
+    """
+    if len(token) != 4 or not _is_strict_digits(token) or 1 <= int(token[:2]) <= 53:
+        return False
+    match = _TOKEN_RE.match(text, pos)
+    return match is not None and len(match.group(1)) == 4 and _is_strict_digits(match.group(1))
 
 
 def _unusable(raw: str, span: tuple[int, int], reference_date: date, why: str) -> DotParse:

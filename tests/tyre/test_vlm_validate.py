@@ -377,3 +377,30 @@ def test_model_dark_bright_far_problems_are_penalised() -> None:
 def test_quality_flags_map_to_problems() -> None:
     flags = [Flag(code=c) for c in (FlagCode.BLURRY, FlagCode.GLARE, FlagCode.UNDEREXPOSED, FlagCode.OTHER)]
     assert quality_problems(flags) == {ImageProblem.BLURRY, ImageProblem.GLARE, ImageProblem.TOO_DARK}
+
+
+def test_tin_body_without_dot_word_is_repaired_and_flagged() -> None:
+    # The word DOT is often outside the frame of a DOT close-up; the TIN body ending in the date is still a DOT.
+    res = result([dec(size=None, dot="1T5 1K 0J3X 1725")])
+    assert res.spec is not None and res.spec.dot is not None
+    assert (res.spec.dot.week, res.spec.dot.year) == (17, 2025)
+    assert FlagCode.OTHER in codes(res)
+    assert res.status is Status.LOW_CONFIDENCE
+
+
+def test_partial_dot_line_without_date_digits_is_not_repaired() -> None:
+    res = result([dec(size=None, dot="1T5 1K 0J3X")])
+    assert res.spec is None or res.spec.dot is None or res.spec.dot.week is None
+
+
+def test_partial_bare_date_is_repaired_with_lower_confidence_than_clear() -> None:
+    partial = result([dec(size=None, dot=region("0125", Legibility.PARTIAL, 0.7))])
+    clear = result([dec(size=None, dot=region("0125", Legibility.CLEAR, 0.7))])
+    assert partial.spec is not None and partial.spec.dot is not None
+    assert (partial.spec.dot.week, partial.spec.dot.year) == (1, 2025)
+    assert partial.field_confidence["dot.year"] < clear.field_confidence["dot.year"]
+
+
+def test_unreadable_bare_date_is_never_repaired() -> None:
+    res = result([dec(size=None, dot=region("0125", Legibility.UNREADABLE, 0.7))])
+    assert res.spec is None or res.spec.dot is None

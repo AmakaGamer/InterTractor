@@ -75,7 +75,8 @@ _PROBLEM_FLAG: Final[dict[ImageProblem, FlagCode]] = {
 }
 _DOUBT_FLAGS: Final[frozenset[FlagCode]] = frozenset({FlagCode.OCR_CORRECTION, FlagCode.PARSE_AMBIGUOUS})
 _DOT_WORD: Final[re.Pattern[str]] = re.compile(r"\bDOT\b", re.IGNORECASE)
-_BARE_DATE: Final[re.Pattern[str]] = re.compile(r"\d{4}")
+# A dot_line without the word DOT: a bare 4-digit date, or a TIN body (up to 4 short groups) ending in one.
+_BARE_DATE: Final[re.Pattern[str]] = re.compile(r"(?:[A-Z0-9]{1,6}\s+){0,4}\d{4}", re.IGNORECASE)
 _MARKINGS_CARRIER: Final[str] = (
     "205/55R16 91V"  # only spec.markings of the decoding are used, never this size
 )
@@ -189,9 +190,11 @@ def _size_group(region: TextRegion | None, factor: float, ref: date) -> GroupRes
 
 
 def _dot_text(region: TextRegion) -> tuple[str, bool]:
-    """Decodable text and whether the missing DOT keyword was repaired (only for a clear bare 4-digit date)."""
+    """Decodable text and whether the missing DOT keyword was repaired (bare date or TIN body ending in one)."""
     text = sanitize_text(region.text or "").strip()
-    if region.legibility is Legibility.CLEAR and not _DOT_WORD.search(text) and _BARE_DATE.fullmatch(text):
+    # clear or partial (unreadable regions never get here): partial is already capped by _cap(); measured on our
+    # dev photos, the model often marks a sharp DOT close-up as partial when the word DOT is outside the frame.
+    if not _DOT_WORD.search(text) and _BARE_DATE.fullmatch(text):
         return f"DOT {text}", True
     return text, False
 
