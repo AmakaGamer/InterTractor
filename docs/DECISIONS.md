@@ -133,7 +133,7 @@ Template:
 
 ## D-014 · L2 sidewall reader policy
 - **When / who:** Sat · A
-- **Status:** active (thresholds are guesses until calibration on our photos)
+- **Status:** active (thresholds are guesses until calibration on our photos); image-conflict rule superseded by D-025, default strategy by D-024
 - **Decision:** `rodi.tyre.read_sidewall` (now served by the registry; L2 no longer mocked). Per image: input gate (magic bytes, ≤ 50 MB, ≤ 100 Mpx, EXIF transpose, HEIC) → quality flags; unusable image → no model call, `unmeasurable`. Read 1 = overview + 4 full-res tiles; read 2 = CLAHE view; read 3 = sharpened grey view only on a size/DOT conflict; ≤ 3 calls/image, identical requests never vote twice. Every region is validated by `decode_tyre_text` (D-012). **`ok` needs 2 agreeing reads** (`CONFIRM_READS_FOR_OK = 2`), so a clean photo costs 2 calls; one uncorroborated read is capped at `low_confidence`. Conflicts without a 2-of-3 majority → field `null` + `reads_disagree`. Markings: intersection across reads (disagreement flagged, non-blocking). Image-quality flags lower confidence. Provider refusal → `llm_refused`; failure → `error` + `llm_failed`; invalid output → `unmeasurable`. No key → `error` per element, exit 0. Labels format and metrics: `eval/l1l2_eval.py`; capture protocol: `docs/sidewall-capture.md`.
 - **Why:** self-reported model confidence is uncalibrated; corroboration is the cheapest guard against confident hallucinations (processing time is not graded).
 - **Alternatives:** single read (half the cost, more confident-wrong outputs); always 3 reads (cost).
@@ -283,4 +283,12 @@ Template:
 - **Why:** first labelled dataset (17 tyres, 60 photos, `data/own/sidewall/`). On the 12 dev tyres `overview_tiles` is best on 6/8 fields (width 77 %, load index 66 %, DOT year 56 %), 0 % confident-wrong, 1 call per photo vs 2.1 for baseline (`docs/experiments/l2.md`). The parser fixes recover DOTs the model read correctly (DOT year 33 → 56 %) with 0 % DOT hallucination; L1 held-out stays 100 %.
 - **Alternatives:** baseline/verify_always (worse, 2+ calls), overview (load index 41 %), no_tiebreak (worse everywhere); accepting any 4-digit number as a date without the DOT region (hallucination risk).
 - **Impact:** **All:** L2 reads cost half the calls. **C:** no API change; every L2 result is still `low_confidence` until the confidence calibration (next A task), so keep the manual confirmation step in the app.
+
+## D-025 · L2: when photos of one tyre disagree, a clearly dominant value wins (flagged, never ok)
+- **When / who:** Sun 2026-11-29 · A
+- **Status:** active (ratio is a guess; field-level voting is the planned v2)
+- **Decision:** `rodi.tyre.validate._merge_single`: if the images of one tyre give different size (or DOT) values, the value whose summed confidence is ≥ `IMAGE_DOMINANCE_RATIO` (2.0) × every other value's wins; its confidence is scaled by its share and it keeps `reads_disagree` (so status stays at most `low_confidence`). Otherwise the field is null as before (supersedes that part of D-014).
+- **Why:** with several photos per tyre (app flow) one bad photo (too far, glare) vetoed the good ones: per-tyre width accuracy on our dev tyres 17 % → 33 %, 0 % confident-wrong (`docs/experiments/l2.md`). The graded L2 set has one photo per tyre (D-018), so this does not change the correction-script score.
+- **Alternatives:** majority by photo count (a far blurry photo counts as much as a sharp close-up); field-level voting across photos (width agrees even when the load index differs: better, more work, next).
+- **Impact:** **C:** a tyre with several photos now more often returns a size, flagged `reads_disagree`; keep showing it as "por verificar".
 

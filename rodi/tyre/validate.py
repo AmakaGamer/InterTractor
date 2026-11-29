@@ -51,6 +51,9 @@ DOT_REPAIR_FACTOR: Final[float] = (
 DISAGREE_OVERALL_FACTOR: Final[float] = (
     0.8  # any unresolved/majority disagreement (guess, calibrate at step 6)
 )
+IMAGE_DOMINANCE_RATIO: Final[float] = (
+    2.0  # photos of one tyre disagree: a value needs 2x the summed confidence of any other (guess; D-025)
+)
 CONFIRM_READS_FOR_OK: Final[int] = (
     2  # independent reads that must agree on a value before status can be ok (until calibration at step 6)
 )
@@ -414,11 +417,31 @@ def _merge_single(items: Sequence[tuple[str, GroupResult]]) -> GroupResult:
         return _carry([g for _, g in items])
     if len({g.key for g in parsed}) > 1:
         flag = Flag(code=FlagCode.READS_DISAGREE, message="images disagree", field=kind)
-        return _carry([g for _, g in items], [flag])
+        dominant = _dominant_value(parsed)
+        if dominant is None:
+            return _carry([g for _, g in items], [flag])
+        return _scaled(dominant[0], dominant[1], [flag])
     winner = _best(parsed)
     kept = [f for g in unparsed for f in g.flags if f.code is FlagCode.READS_DISAGREE]
     support = sum(g.support for g in parsed)  # agreeing images corroborate each other
     return replace(winner, flags=dedupe_flags((*winner.flags, *kept)), support=support)
+
+
+def _dominant_value(parsed: Sequence[GroupResult]) -> tuple[GroupResult, float] | None:
+    """Value whose summed confidence is at least ``IMAGE_DOMINANCE_RATIO`` x any other one's, with its share.
+
+    One bad photo of a tyre (too far, glare) must not veto the good ones; a close call still gives no value.
+    """
+    by_key: dict[Hashable, list[GroupResult]] = {}
+    for g in parsed:
+        by_key.setdefault(g.key, []).append(g)
+    scores = sorted(((sum(g.confidence for g in gs), key) for key, gs in by_key.items()), key=lambda t: -t[0])
+    (top, top_key), (second, _) = scores[0], scores[1]
+    if top <= 0 or top < IMAGE_DOMINANCE_RATIO * second:
+        return None
+    agreeing = by_key[top_key]
+    winner = replace(_best(agreeing), support=sum(g.support for g in agreeing))
+    return winner, top / sum(score for score, _ in scores)
 
 
 def _merge_markings(items: Sequence[tuple[str, GroupResult]]) -> GroupResult:
