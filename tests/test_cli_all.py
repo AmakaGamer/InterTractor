@@ -38,9 +38,9 @@ def test_all_mock_writes_every_level_with_csv_and_mock_score(
         assert (tmp_path / level / "summary.json").is_file()
         assert json.loads((tmp_path / level / "score.json").read_text())["mock"] is True
     assert not (tmp_path / "l5").exists()
-    assert [json.loads(line)["level"] for line in out.splitlines()] == [1, 1, 1, 2, 2, 3, 3]
+    assert [json.loads(line)["level"] for line in out.splitlines()] == [1, 1, 1, 2, 2, 3, 3, 3]
     assert "L1 score" in err and "MOCK" in err
-    assert json.loads((tmp_path / "summary.json").read_text())["levels"]["l3"]["n_elements"] == 2
+    assert json.loads((tmp_path / "summary.json").read_text())["levels"]["l3"]["n_elements"] == 3
 
 
 def test_all_real_garbage_l1_code_is_refused_and_run_continues(
@@ -54,7 +54,7 @@ def test_all_real_garbage_l1_code_is_refused_and_run_continues(
     score = json.loads((tmp_path / "l1" / "score.json").read_text())
     assert score["mock"] is False and score["refused"] == ["codes_003"]
     assert score["whole_code_accuracy"] == round(2 / 3, 4)
-    assert len(out.splitlines()) == 7  # later levels still ran; every line is JSON
+    assert len(out.splitlines()) == 8  # later levels still ran; every line is JSON
     assert all(json.loads(line) for line in out.splitlines())
 
 
@@ -140,7 +140,7 @@ def test_all_skips_macosx_junk_and_the_out_folder_inside_the_input(
     code, stdout, _ = run_all(capsys, root, out, "--mock")
     ids = [json.loads(line)["element_id"] for line in stdout.splitlines()]
     assert code == 0 and "ghost" not in ids and "old" not in ids
-    assert ids.count("sidewall_a") == 1 and len(ids) == 7
+    assert ids.count("sidewall_a") == 1 and len(ids) == 8
 
 
 def test_l1_folder_isolates_a_broken_file(tmp_path: Path) -> None:
@@ -174,3 +174,15 @@ def test_all_labels_error_is_written_to_score_json_and_stderr(
     _, _, err = run_all(capsys, root, tmp_path / "out", "--mock")
     assert "LABELS ERROR" in err
     assert "labels_error" in json.loads((tmp_path / "out" / "l1" / "score.json").read_text())
+
+
+def test_zoned_tyre_folder_is_one_tyre_with_its_three_photos(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """D-043: ``l3/RL/inner.png|centre.png|outer.png`` -> one element ``RL`` that matches its labels."""
+    code, out, _ = run_all(capsys, FIXTURE, tmp_path, "--mock")
+    l3 = {d["element_id"]: d for d in map(json.loads, out.splitlines()) if d["level"] == 3}
+    assert code == 0 and sorted(l3) == ["FL", "FR", "RL"]
+    assert sorted(l3["RL"]["source_files"]) == ["centre.png", "inner.png", "outer.png"]
+    score = json.loads((tmp_path / "l3" / "score.json").read_text())
+    assert score["n_labelled"] == 9 and score["n_scored"] == 9 and score["id_hint"] is None

@@ -11,3 +11,4 @@ Label rules (see `rodi/scoring.py`):
 - L3: zones `inner|centre|outer` (aliases center/middle/mid, in/int/interior, out/ext/exterior); gauge depth must be
   finite in 0..30 mm, other rows are skipped and counted in `n_label_rows_skipped`. Missing zones lower `coverage`.
 - L5: a malformed `<id>.txt` is skipped (`labels_errors`); a txt without a video counts all its items as missed.
+- L3 `RL/` holds one photo per groove named by zone (`inner|centre|outer.png`, D-043); `FL/` and `FR/` are untagged.

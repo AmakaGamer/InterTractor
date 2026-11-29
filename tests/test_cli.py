@@ -340,3 +340,84 @@ def test_missing_path_among_existing_inputs_is_an_error_row_and_exit_0(
     assert by_id["ghost"]["status"] == "error"
     assert str(by_id["ghost"]["reason"]).startswith("input not found:")
     assert by_id["real"]["status"] != "error"
+
+
+# --- D-043: zone of each tread photo -------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("name", "zone"),
+    [
+        ("inner.jpg", "inner"),
+        ("FL_centre.png", "centre"),
+        ("FL-center.jpg", "centre"),
+        ("FL_mid.jpg", "centre"),
+        ("set_FL_out.jpg", "outer"),
+        ("Exterior.JPG", "outer"),
+        ("FL_1.jpg", None),
+        ("FL_a.jpg", None),
+        ("tyre_01.jpg", None),
+        ("FL_inner_2.jpg", None),  # the zone must be the last token
+    ],
+)
+def test_tread_zone_of_reads_the_last_name_token(name: str, zone: str | None) -> None:
+    found = cli.tread_zone_of(Path(name))
+    assert (found.value if found else None) == zone
+
+
+def _recording_services(
+    monkeypatch: pytest.MonkeyPatch,
+) -> list[dict[str, object]]:
+    """Patch the CLI's services; record the keyword arguments of every measure_tread call."""
+    real = get_services(use_mocks=True)
+    calls: list[dict[str, object]] = []
+
+    def record(images: object, **kwargs: object) -> TreadResult:
+        calls.append(kwargs)
+        return real.measure_tread(images, **kwargs)  # type: ignore[arg-type]
+
+    patched = real.__class__(**{**real.__dict__, "measure_tread": record, "mocked": frozenset()})
+    monkeypatch.setattr(cli, "get_services", lambda use_mocks=None: patched)
+    return calls
+
+
+def test_level3_passes_one_zone_per_tagged_photo(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    calls = _recording_services(monkeypatch)
+    for name in ("inner.jpg", "centre.jpg", "outer.jpg"):
+        touch(tmp_path / "RL" / name)
+    code, rows = run_cli(["3", str(tmp_path)], capsys)
+    assert code == 0 and [r["element_id"] for r in rows] == ["RL"]
+    zones = calls[0]["zones"]
+    assert [z.value for z in zones] == ["centre", "inner", "outer"]  # type: ignore[attr-defined]  # sorted files
+
+
+def test_level3_untagged_photos_are_called_without_zones(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Measurers predating D-043 have no ``zones`` argument: untagged tyres must not send it."""
+    calls = _recording_services(monkeypatch)
+    run_cli(["3", str(touch(tmp_path / "FL_1.jpg"))], capsys)
+    assert "zones" not in calls[0]
+
+
+def test_level3_mixed_tags_send_none_for_the_untagged_photo(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    calls = _recording_services(monkeypatch)
+    touch(tmp_path / "FL" / "FL_inner.jpg")
+    touch(tmp_path / "FL" / "FL_2.jpg")
+    run_cli(["3", str(tmp_path)], capsys)
+    zones = calls[0]["zones"]
+    assert [z.value if z else None for z in zones] == [None, "inner"]  # type: ignore[attr-defined]
+
+
+def test_level3_folder_named_like_its_photo_prefix_is_not_doubled(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    for zone in ("inner", "centre", "outer"):
+        touch(tmp_path / "l3" / "FL" / f"FL_{zone}.jpg")
+    touch(tmp_path / "l3" / "car1" / "FR_1.jpg")
+    _, rows = run_cli(["3", str(tmp_path / "l3"), "--mock"], capsys)
+    assert sorted(r["element_id"] for r in rows) == ["FL", "car1_FR"]

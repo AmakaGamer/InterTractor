@@ -386,7 +386,8 @@ class _Gauge:
     unknown_zones: set[str] = field(default_factory=set)
 
 
-def _zone_key(text: str) -> str | None:
+def zone_key(text: str) -> str | None:
+    """Canonical zone value (``inner|centre|outer``) for a label/filename spelling, else None."""
     zone = text.strip().casefold()
     zone = ZONE_ALIASES.get(zone, zone)
     return zone if zone in _ZONE_VALUES else None
@@ -399,7 +400,7 @@ def _gauge_depths(labels: Labels) -> _Gauge:
     for row in labels.rows:
         tyre, zone_text = row.get("tyre_id", ""), row.get("zone", "")
         depth_mm = parse_number(row.get("depth_mm", ""))
-        zone = _zone_key(zone_text)
+        zone = zone_key(zone_text)
         if zone is None and zone_text:
             gauge.unknown_zones.add(zone_text)
         if not tyre or zone is None or depth_mm is None or not GAUGE_MIN_MM <= depth_mm <= GAUGE_MAX_MM:
