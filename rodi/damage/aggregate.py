@@ -45,6 +45,7 @@ from rodi.damage.zones import (
     DETAIL_HANDLE,
     DETAIL_LOWER,
     DETAIL_WHEEL_ARCH,
+    PART_NEIGHBOURS,
     DamageFamily,
     damage_family,
     diagram_point,
@@ -94,6 +95,12 @@ SHARP_MIN_REL: Final = 0.5  # relative sharpness counted as "sharp enough to jud
 # E4c (docs/experiments/l5.md): on the tune cars half of the "clean" bonnet/roof claims hid a real damage (2 of 4),
 # against 9 % for all other zones; more sharp frames did not help (contradictions are on well-seen zones).
 NEVER_CLEAN_PARTS: Final = frozenset({CarPart.BONNET, CarPart.ROOF, CarPart.ROOF_EDGE})
+# A candidate near a part boundary may belong to the neighbour part (or the next bumper third): its neighbours are
+# not claimed clean either, they go to unseen. E5 (docs/experiments/l5.md): on the tune cars this removed 3 of 6
+# (gpt-5.4-mini detect) and 6 of 10 (gpt-5.5 detect) contradicted clean claims; only withdraws claims, F1 unchanged.
+_BUMPER_THIRDS_ADJACENT: Final = frozenset(
+    {(Side.LEFT, Side.CENTRE), (Side.CENTRE, Side.LEFT), (Side.CENTRE, Side.RIGHT), (Side.RIGHT, Side.CENTRE)}
+)
 
 # Split-cluster merge rules (plan A-l5-e3, E3a); calibrated on the 4 tune cars only, never on the held-out car.
 CENTRE_SIDED_PARTS: Final = frozenset(z.part for z in CANONICAL_ZONES if z.side is Side.CENTRE)  # bumpers
@@ -750,13 +757,24 @@ def build_items(
 # --------------------------------------------------------------------------------------------------------
 
 
+def _borders_a_candidate(zone: CarZone, seen_zones: Iterable[tuple[CarPart, Side | None]]) -> bool:
+    """True if a candidate sits on a neighbour part (compatible side) or on the adjacent third of the same bumper."""
+    for part, side in seen_zones:
+        if part in PART_NEIGHBOURS[zone.part] and sides_compatible(side, zone.side):
+            return True
+        if part is zone.part and part in CENTRE_SIDED_PARTS and (side, zone.side) in _BUMPER_THIRDS_ADJACENT:
+            return True
+    return False
+
+
 def clean_and_unseen_zones(
     visibility: Visibility, clusters: Iterable[Cluster]
 ) -> tuple[list[CarZone], list[CarZone]]:
     """Canonical zones split into (clean, unseen); zones with any cluster (even dropped) are neither.
 
     ``unseen``: fewer than MIN_SHARP_FRAMES_FOR_CLEAN sharp visible frames, or a part we cannot judge from a
-    walk-around (``NEVER_CLEAN_PARTS``). ``clean``: seen well, no candidate.
+    walk-around (``NEVER_CLEAN_PARTS``), or bordering a candidate's zone (``_borders_a_candidate``).
+    ``clean``: seen well, no candidate on it or next to it.
     Pass ALL clusters (dropped included): a dropped doubt still means "not clean".
     """
     cls = list(clusters)
@@ -767,7 +785,7 @@ def clean_and_unseen_zones(
     for zone in CANONICAL_ZONES:
         if any(part is zone.part and sides_compatible(side, zone.side) for part, side in seen_zones):
             continue
-        if zone.part in NEVER_CLEAN_PARTS:
+        if zone.part in NEVER_CLEAN_PARTS or _borders_a_candidate(zone, seen_zones):
             unseen.append(zone)
             continue
         samples = _visible_samples(visibility, zone.part, zone.side)

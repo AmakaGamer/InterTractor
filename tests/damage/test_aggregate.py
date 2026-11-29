@@ -34,6 +34,7 @@ from rodi.damage.aggregate import (
     score,
 )
 from rodi.damage.vlm_schema import Condition, DamageDetail, Verdict
+from rodi.damage.zones import CANONICAL_ZONES
 from rodi.errors import ContractError
 
 
@@ -563,3 +564,46 @@ def test_mixed_sources_cluster_is_deterministic_and_keeps_every_candidate() -> N
     a, b = cluster(cands), cluster(list(reversed(cands)))
     assert a == b
     assert sum(len(c.candidates) for c in a) == len(cands)
+
+
+def _sharp_everywhere() -> dict[tuple[CarPart, Side | None], list[tuple[float, float]]]:
+    frames = [(float(t), 0.9) for t in range(10)]
+    return {(z.part, z.side): frames for z in CANONICAL_ZONES}
+
+
+def test_neighbour_part_of_a_candidate_is_not_claimed_clean_but_unseen() -> None:
+    """E5: a damage at a part boundary may be labelled on either part; never vouch for the neighbour."""
+    cl = cluster([cand(1.0, part=CarPart.FRONT_DOOR, side=Side.LEFT)])
+    clean, unseen = clean_and_unseen_zones(_sharp_everywhere(), cl)
+    for part in (CarPart.REAR_DOOR, CarPart.SILL, CarPart.FRONT_WING):
+        assert CarZone(part=part, side=Side.LEFT) in unseen
+        assert CarZone(part=part, side=Side.LEFT) not in clean
+    assert CarZone(part=CarPart.REAR_DOOR, side=Side.RIGHT) in clean  # other side untouched
+    assert CarZone(part=CarPart.TAILGATE) in clean  # not a neighbour
+
+
+def test_adjacent_bumper_third_is_not_claimed_clean() -> None:
+    cl = cluster([cand(1.0, part=CarPart.FRONT_BUMPER, side=Side.LEFT)])
+    clean, unseen = clean_and_unseen_zones(_sharp_everywhere(), cl)
+    assert CarZone(part=CarPart.FRONT_BUMPER, side=Side.CENTRE) in unseen
+    assert CarZone(part=CarPart.FRONT_BUMPER, side=Side.RIGHT) in clean  # not adjacent to the left third
+    assert CarZone(part=CarPart.REAR_BUMPER, side=Side.CENTRE) in clean
+
+
+def test_sideless_candidate_withdraws_neighbours_on_both_sides() -> None:
+    cl = cluster([cand(1.0, part=CarPart.TAILGATE, side=None)])
+    clean, unseen = clean_and_unseen_zones(_sharp_everywhere(), cl)
+    for side in (Side.LEFT, Side.CENTRE, Side.RIGHT):
+        assert CarZone(part=CarPart.REAR_BUMPER, side=side) in unseen
+    assert not [z for z in clean if z in unseen]
+
+
+def test_neighbour_rule_only_withdraws_clean_claims_never_items() -> None:
+    cl = cluster(three_frames())
+    vis = _sharp_everywhere()
+    items = build_items(cl, vis, None)
+    clean, unseen = clean_and_unseen_zones(vis, cl)
+    assert len(items) == 1
+    no_rule_clean, _ = clean_and_unseen_zones(vis, [])
+    assert all(z in no_rule_clean for z in clean)
+    assert len(clean) + len(unseen) == len(CANONICAL_ZONES) - 1  # only the damaged zone is in neither list
