@@ -1,6 +1,6 @@
 # Tread capture protocol — v0.2
 
-> v0.2 (2026-11-29, D-039 draft): face-on €2 coin, **one photo per zone**, each photo tagged with its zone.
+> v0.2 (2026-11-29, D-043): face-on €2 coin, **one photo per zone**, each photo tagged with its zone.
 > Replaces the ~30° tilt / rim-band model of v0.1 (D-033's capture part; its coin-first ROI stays).
 > Measured so far on 2 tyres / 6 zones only (`docs/experiments/l3.md`); revise after more labelled tyres.
 
@@ -24,8 +24,8 @@ rib top, with the coin's own diameter as the mm/px scale. The rib top is found i
 coin (`rodi/tread/groove_roi.py`), so they must be in frame and free of fingers.
 
 **Each photo carries its zone.** In the app the shot's zone is known from the step and sent with the upload; in the
-correction-script test set it is the filename suffix: `l3/<tyre_id>/<tyre_id>_inner.jpg`, `_centre.jpg`, `_outer.jpg`
-(also accepted: `center`, `in`, `mid`, `out`). An untagged photo still runs, but its zone is guessed from where the
+correction-script test set it is the file name: `l3/<tyre_id>/inner.jpg`, `centre.jpg`, `outer.jpg` (also
+`<tyre_id>_inner.jpg`, and the `labels.csv` spellings `center`, `middle`, `mid`, `in`, `interior`, `out`, `exterior`). An untagged photo still runs, but its zone is guessed from where the
 coin sits in the frame, and that zone is reported `low_confidence` with a "tag the photo" flag.
 
 Framing guide drawn on the app (C):
