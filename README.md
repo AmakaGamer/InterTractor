@@ -8,7 +8,7 @@ says so (`unmeasurable` + reason) and the app offers manual entry. Nothing is gu
 | Level | What | Status | Code |
 |---|---|---|---|
 | 1 | Tyre code from text (`205/55 R16 91V`, DOT, XL/M+S…) | done, deterministic parser + full load/speed tables | `rodi/tyre/` |
-| 2 | Tyre code from a sidewall photo | done, vision LLM validated by the L1 parser; accuracy not yet measured | `rodi/tyre/sidewall.py` |
+| 2 | Tyre code from a sidewall photo | done, vision LLM validated by the L1 parser; 77 % width / 66 % load index / 56 % DOT year per photo on our 17-tyre set (see below) | `rodi/tyre/sidewall.py` |
 | 3 | Tread depth, 3 zones per tyre | _B: fill in_ | `rodi/tread/` |
 | 4 | Customer report | _C: fill in_ | `rodi/report/`, `app/` |
 | 5 | 360° video → damage intake sheet | done, F1 0.61 on RODI's 5 sample cars (see below) | `rodi/damage/` |
@@ -32,7 +32,7 @@ Python ≥ 3.11. No GPU needed. Without API keys, L1 works fully; L2/L5 return `
 | `RODI_VLM_MODEL` | model id for that provider (never hardcoded; see "AI services used") |
 | `RODI_VLM_FALLBACK_PROVIDER`, `RODI_VLM_FALLBACK_MODEL` | optional second provider used automatically when the first is down (empty = none) |
 | `RODI_LLM_CACHE_DIR` | disk cache of model answers (default `data/cache/llm`, gitignored); a cache hit needs no network |
-| `RODI_L2_READ_STRATEGY` | L2 reads per photo: `baseline` (default: overview+tiles, CLAHE re-read, tie-break), `overview`, `overview_tiles`, `no_tiebreak`, `verify_always`; compared by `eval/l1l2_eval.py --variant` |
+| `RODI_L2_READ_STRATEGY` | L2 reads per photo: `overview_tiles` (default: one call with an overview + full-resolution tiles, D-024), `baseline` (adds a CLAHE re-read and a tie-break call), `overview`, `no_tiebreak`, `verify_always`; compared by `eval/l1l2_eval.py --variant` |
 | `RODI_L5_CONDITION_CHECK` | experimental extra L5 call for faded lamps / missing hubcaps (default off; it did not help, see `docs/experiments/l5.md`) |
 
 ## Correction script (how levels 1–3 and 5 are graded)
@@ -77,8 +77,18 @@ marked `origin: "mock"`: never use it for grading.
 - **L1**: a deterministic parser for size, load index (with kg), speed symbol (with km/h), construction, DOT week/year
   and tyre age, markings (XL, RF, ZR, M+S, 3PMSF, LT, C…). Unknown or impossible values give `unmeasurable` with the
   reason, never a fix-up.
-- **L2**: the sidewall photo goes to a vision model with a structured-output schema; the transcription is then
-  re-checked by the L1 parser and cross-field rules, and confidence drops when they disagree. Unreadable → manual entry.
+- **L2**: each sidewall photo passes an input gate (format, size, EXIF rotation, HEIC; blur, exposure, glare and
+  resolution measured as flags), then one vision-model call sees an overview of the photo plus full-resolution tiles
+  and returns the size line, the DOT line and the markings in a strict JSON schema. Every region is re-checked by the
+  L1 parser: an impossible value (week 54, unknown speed symbol, `?` in the text) is rejected, never repaired; a
+  DOT close-up without the word "DOT" is still decoded, with lower confidence and a flag. With several photos of one
+  tyre (app flow), the size is voted in two tiers (core size, then load/speed among the photos that agree on it), so
+  one bad photo cannot veto the good ones (D-025, D-026). Unreadable → `unmeasurable` with the reason → manual entry.
+  Accuracy on our own labelled set (17 tyres, 60 photos, taken by us with a phone, mostly in a car park at night; 12 tyres used for
+  tuning, 5 held out): per photo, width 77 %, aspect ratio 69 %, rim 75 %, load index 66 %, speed symbol 45 %,
+  DOT week 50 % / year 56 %; per tyre with all its photos, width 83 %, aspect ratio 92 %. **0 % confident-wrong**: no
+  wrong value is ever given with confidence ≥ 0.85; when the model is unsure the field is left empty. Experiment
+  history: `docs/experiments/l2.md`; labels format and capture protocol: `docs/sidewall-capture.md`.
 - **L3**: _B: method, capture protocol, accuracy._
 - **L5**: sharp frames are sampled from the video (OpenCV, blur measured against the video's own median), sent in
   batches to a vision model (one survey call, detect calls, and verify calls on the best crops), then aggregated
@@ -102,7 +112,7 @@ marked `origin: "mock"`: never use it for grading.
 | Service | Used for | Model / version | Notes |
 |---|---|---|---|
 | Google Gemini API (`google-genai` 3.6.1) | L2 sidewall reading, L5 damage survey/detect/verify | `gemini-3.6-flash` via `RODI_VLM_MODEL` (verified live 2026-11-28, D-020) | default provider; structured JSON output, temperature 0; can hit 429 rate limits, then the OpenAI fallback answers |
-| OpenAI API (`openai` 3.60.0, Responses API) | same calls, as automatic fallback or chosen provider | `gpt-5.4-mini` (verified live 2026-11-28) | strict JSON-schema output; used for all our recorded L5 results because Gemini returned 503 that day |
+| OpenAI API (`openai` 3.60.0, Responses API) | same calls, as automatic fallback or chosen provider | `gpt-5.4-mini` (verified live 2026-11-28) | strict JSON-schema output; used for all our recorded L5 and L2 results (Gemini returned 503 / 429 quota exhausted on those days) |
 | _B: L3 services, if any_ | | | |
 | _C: report/PDF services, if any_ | | | |
 
