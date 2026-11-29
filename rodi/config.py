@@ -28,6 +28,9 @@ class Settings(BaseSettings):
     l5_verify_mode: Literal["veto", "promote_only"] = "promote_only"  # E2: tune F1 0.08 -> 0.42
     # E3b: one extra comparative call per video for lamps/mirrors/wheels (plan A-l5-e3); off until the tune decision
     l5_condition_check: bool = False
+    # Coarse-to-fine damage location: one zoomed single-image call per final damage moves the evidence box onto the
+    # damage, or removes it when the model cannot point at it (rodi/damage/refine.py, D-038)
+    l5_refine_boxes: bool = True
     # L2 read strategy (rodi.tyre.sidewall.STRATEGIES; names duplicated here to avoid an import cycle, a test keeps
     # them in sync). Chosen on our dev photos (docs/experiments/l2.md): overview_tiles (D-024) plus a re-read of
     # the photo turned so its text is upright when the first read says it is turned (D-028).

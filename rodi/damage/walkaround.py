@@ -82,6 +82,7 @@ from rodi.damage.evidence import (
 )
 from rodi.damage.frames import FrameSelection, SelectedFrame, decode_jpeg, select_frames
 from rodi.damage.orientation import SIDE_CONF_MIN, ResolvedView, resolve_damage_side, resolve_views
+from rodi.damage.refine import REFINE_PROMPT_VERSION, Refined, RefineOutcome, RefineRead, refine_location
 from rodi.damage.vlm_schema import (
     CONDITION_DEFECT,
     CONDITION_PROMPT_VERSION,
@@ -136,6 +137,9 @@ MAX_VERIFY_CALLS = 10  # plan s.1 call budget
 SURVEY_CALLS = 1
 CONDITION_CALLS = 1  # plan E3b: one comparative lamps/mirrors/wheels call, only with l5_condition_check
 MAX_CALLS_PER_VIDEO = SURVEY_CALLS + MAX_DETECT_CALLS + CONDITION_CALLS + MAX_VERIFY_CALLS  # = 28, plan E3b
+MAX_REFINE_CALLS = (
+    12  # D-038: one zoom call per final damage (~8 per car seen); more items keep the detect box
+)
 CONDITION_MIN_CONF = 0.6  # guess; sweep 0.5/0.6/0.7 offline on the cached tune replies (plan E3b)
 CONDITION_RUN_GAP_S = (
     3 * DEFAULT_SAMPLE_INTERVAL_S
@@ -819,15 +823,49 @@ def _evidence_name(cl: Cluster, rank: int) -> str:
     return f"{cl.part.value}-{side}-{cl.family.value}-{rank}"
 
 
+RefineFn = Callable[[SelectedFrame, BBox, Candidate, Cluster], Refined]
+
+
+def _make_refiner(ctx: _Context, stats: Counter[str]) -> RefineFn:
+    """Zoom-and-ask on the best frame of a damage (refine.py); at most MAX_REFINE_CALLS, then the box stays."""
+
+    def ask(prompt: str, jpeg: bytes) -> RefineRead | None:
+        try:
+            reply = _ask(
+                ctx,
+                prompt=prompt,
+                images=[ImageInput(jpeg)],
+                schema=RefineRead,
+                version=REFINE_PROMPT_VERSION,
+            )
+        except CallBudgetExceeded:
+            return None
+        return reply.value if isinstance(reply.value, RefineRead) else None
+
+    def refine(frame: SelectedFrame, rough: BBox, cand: Candidate, cl: Cluster) -> Refined:
+        if sum(stats.values()) >= MAX_REFINE_CALLS:
+            return Refined(RefineOutcome.FAILED, rough)
+        result = refine_location(frame, rough, cl.part, cl.side, cand.damage_type, ask)
+        stats[result.outcome.value] += 1
+        return result
+
+    return refine
+
+
 def _make_evidence_lookup(
-    frames: Sequence[SelectedFrame], writer: ArtifactWriter, flags_out: list[Flag]
+    frames: Sequence[SelectedFrame],
+    writer: ArtifactWriter,
+    flags_out: list[Flag],
+    refine: RefineFn | None = None,
 ) -> Callable[[Cluster], list[Evidence]]:
     def lookup(cl: Cluster) -> list[Evidence]:
         out: list[Evidence] = []
-        for cand in _distinct_best(cl, MAX_EVIDENCE):
-            evidence, flags = build_evidence(
-                frames[cand.frame_index], _bbox_of(cand), writer, _evidence_name(cl, len(out) + 1)
-            )
+        for rank, cand in enumerate(_distinct_best(cl, MAX_EVIDENCE)):
+            frame = frames[cand.frame_index]
+            bbox: BBox | None = _bbox_of(cand)
+            if rank == 0 and refine is not None and bbox is not None:
+                bbox = refine(frame, bbox, cand, cl).bbox  # None: could not be located, frame without a box
+            evidence, flags = build_evidence(frame, bbox, writer, _evidence_name(cl, len(out) + 1))
             flags_out.extend(flags)
             if evidence is not None:
                 out.append(evidence)
@@ -908,6 +946,7 @@ def _meta(
     primary_model: str | None,
     extra: dict[str, str | int | float | bool | None],
     condition_ran: bool = False,
+    refine_ran: bool = False,
 ) -> Meta:
     models = sorted(set(answered))
     extra = dict(extra)
@@ -920,6 +959,7 @@ def _meta(
         prompt_version=(
             f"survey={SURVEY_PROMPT_VERSION};detect={_detect_version()};verify={VERIFY_PROMPT_VERSION}"
             + (f";condition={CONDITION_PROMPT_VERSION}" if condition_ran else "")
+            + (f";refine={REFINE_PROMPT_VERSION}" if refine_ran else "")
         ),
         input_sha256=[sha256] if sha256 else [],
         elapsed_s=round(time.monotonic() - started, 3),
@@ -995,6 +1035,7 @@ def _analyse(
     frames = selection.frames
     # the condition call only exists with the flag, so without it the cap stays at the 27 of D-016
     call_cap = MAX_CALLS_PER_VIDEO if settings.l5_condition_check else MAX_CALLS_PER_VIDEO - CONDITION_CALLS
+    call_cap += MAX_REFINE_CALLS if settings.l5_refine_boxes else 0
     ctx = _Context(llm, _Budget(call_cap), frames, workers)
     survey_reply, _ = _run_survey(ctx)
     survey = survey_reply.value
@@ -1021,6 +1062,8 @@ def _analyse(
 
     writer = ArtifactWriter(settings.output_dir, req.element_id, req.sha256 or "")
     write_flags: list[Flag] = []
+    refine_stats: Counter[str] = Counter()
+    refiner = _make_refiner(ctx, refine_stats) if settings.l5_refine_boxes else None
     items = build_items(
         clusters,
         visibility,
@@ -1029,7 +1072,7 @@ def _analyse(
         duration_s=selection.probe.duration_s,
         sample_interval_s=selection.interval_s,
         verification_capped=ver.skipped_for_cap > 0,
-        evidence_lookup=_make_evidence_lookup(frames, writer, write_flags),
+        evidence_lookup=_make_evidence_lookup(frames, writer, write_flags, refiner),
     )
     clean, unseen = clean_and_unseen_zones(visibility, clusters)
     no_car = survey is not None and not survey.car_visible
@@ -1085,6 +1128,11 @@ def _analyse(
             "frames_analysed": len(reads),
             "skipped_frames": plan.skipped_frames,
             **(
+                {f"refine_{o.value}": refine_stats[o.value] for o in RefineOutcome}
+                if settings.l5_refine_boxes
+                else {}
+            ),
+            **(
                 {
                     "condition_calls": int(cond.ran),
                     "condition_ignored": cond.ignored,
@@ -1095,6 +1143,7 @@ def _analyse(
             ),
         },
         condition_ran=cond.ran,
+        refine_ran=sum(refine_stats.values()) > 0,
     )
     if no_car and not clusters:
         return _failed(

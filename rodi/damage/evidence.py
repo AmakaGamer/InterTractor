@@ -168,12 +168,17 @@ class ArtifactWriter:
 
 
 def build_evidence(
-    frame: SelectedFrame, bbox: BBox, writer: ArtifactWriter, name: str
+    frame: SelectedFrame, bbox: BBox | None, writer: ArtifactWriter, name: str
 ) -> tuple[Evidence | None, list[Flag]]:
-    """Save the frame and its crop; ``None`` when the frame itself cannot be stored (crop-only failure keeps it)."""
+    """Save the frame and its crop; ``None`` when the frame itself cannot be stored (crop-only failure keeps it).
+
+    ``bbox=None`` (the damage could not be located in this frame): frame only, no crop, no box to circle.
+    """
     frame_ref, flags = writer.write_frame(frame)
     if frame_ref is None:
         return None, flags
+    if bbox is None:
+        return Evidence(timestamp_s=frame.t_s, frame_ref=frame_ref, sharpness=frame.sharpness), flags
     crop_ref: str | None = None
     try:
         crop_ref, crop_flags = writer.write_crop(name, make_crop(decode_jpeg(frame), bbox))

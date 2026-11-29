@@ -169,7 +169,7 @@ def write_video(tmp_path: Path) -> Callable[..., Path]:
 @pytest.fixture
 def out_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     out = tmp_path / "outputs"
-    settings = Settings(_env_file=None, output_dir=out, l5_condition_check=False)  # type: ignore[call-arg]
+    settings = Settings(_env_file=None, output_dir=out, l5_condition_check=False, l5_refine_boxes=False)  # type: ignore[call-arg]
     monkeypatch.setattr(wk, "get_settings", lambda: settings)
     return out
 
@@ -287,7 +287,9 @@ def test_path_with_spaces_and_unicode(
 def test_oversize_upload_is_refused_without_reading_it(
     good: Path, out_dir: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    settings = Settings(_env_file=None, output_dir=out_dir, max_upload_mb=1, l5_condition_check=False)  # type: ignore[call-arg]
+    settings = Settings(
+        _env_file=None, output_dir=out_dir, max_upload_mb=1, l5_condition_check=False, l5_refine_boxes=False
+    )  # type: ignore[call-arg]
     monkeypatch.setattr(wk, "get_settings", lambda: settings)
     big = good.with_name("big.mp4")
     big.write_bytes(good.read_bytes() + b"\0" * (2 * 1024 * 1024))

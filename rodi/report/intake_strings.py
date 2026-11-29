@@ -74,7 +74,7 @@ TEXTS: Final[dict[str, str]] = {
     "img_overview": "Vista general",
     "img_crop": "Detalle ampliado",
     "img_missing": "Imagen no disponible",
-    "img_no_box": "Sin zona marcada",
+    "img_no_box": "Ubicación exacta sin confirmar · ver plano",
     "hero_caption": "Vista general del vehículo",
     "conf_intro": (
         "El cliente declara haber revisado, junto con el personal de recepción, "
