@@ -230,7 +230,7 @@ Template:
 
 ## D-020 · Vision model ids confirmed live: Gemini `gemini-3.6-flash` primary, OpenAI `gpt-5.4-mini` fallback
 - **When / who:** Sat 21:20 · A
-- **Status:** active
+- **Status:** active for the model ids; primary/fallback choice superseded by D-029 (OpenAI primary, no fallback)
 - **Decision:** `RODI_VLM_MODEL=gemini-3.6-flash` (primary, D-013) and `RODI_VLM_FALLBACK_PROVIDER=openai` / `RODI_VLM_FALLBACK_MODEL=gpt-5.4-mini` (D-015) are the final ids. Verified 2026-11-28: `python -m pytest -m llm -q` 4/4 passed (both providers, synthetic text read + real `SidewallRead` strict schema + cache hit). A follow-up L2 CLI run got HTTP 429 (rate limit) from Gemini on 3 attempts; the fallback answered correctly (`205/55 R16 91V XL`, DOT 34/2023, `meta.extra.fallback_used=true`). The fallback must stay configured for the graded run and the demo.
 - **Why:** closes the pending model-id item of D-013; Gemini is reachable but rate-limited at times, so availability depends on D-015.
 - **Alternatives:** switch primary to OpenAI now (not compared on real photos yet: decide on `eval/l1l2_eval.py` accuracy, D-015).
@@ -337,4 +337,12 @@ Template:
 - **Why:** sidewall text follows the circle, so in phone photos it is often vertical, upside down or slanted (both held-out DOT misses were 90° turns). On the 12 dev tyres, same prompt, per photo: width 74 → 81 %, rim 78 → 84 %, load index 55 → 59 %, speed 55 → 59 %, DOT week 40 → 60 %, year 44 → 56 %; 0 % confident-wrong; 1.5 calls per photo.
 - **Alternatives:** classic CV orientation (structure tensor of the edges): wrong on about half our photos (rim spokes, tread and ground dominate); sending 4 fixed rotations of every tile (4× tokens, still no slanted angles).
 - **Impact:** **All:** a turned photo costs one extra call. **C:** nothing to change; the capture hint "keep the text horizontal" stays useful but is no longer required.
+
+## D-029 · OpenAI `gpt-5.4-mini` is the primary vision model for the graded run and the demo; no Gemini fallback
+- **When / who:** Sun 2026-11-29 · A
+- **Status:** active (supersedes the primary/fallback choice of D-020; D-002 stays: the code still supports both)
+- **Decision:** `.env`: `RODI_VLM_PROVIDER=openai`, `RODI_VLM_MODEL=gpt-5.4-mini`, fallback empty (`.env.example` updated). Gemini is not used until it is validated on `eval/l1l2_eval.py` and `eval/l5_eval.py`.
+- **Why:** every L2 and L5 number we report (D-016…D-028, README) was measured with gpt-5.4-mini; Gemini was never evaluated (503/429 on the days we measured). C's API run on elisenda that touched Gemini (`fallback_used=true`) returned the rear-right impact on the LEFT and claimed the right flank clean, while three OpenAI runs of the same video (one cached, two fresh) put it on the RIGHT; the side logic cannot detect a provider that reads `front_of_car` the other way round consistently (test `test_every_front_of_car_answer_mirrored_flips_every_side_consistently`). Our Gemini key is free tier with an exhausted quota, and free-tier terms may allow the provider to use the content: we must not send RODI videos there.
+- **Alternatives:** keep Gemini primary with OpenAI fallback (3 failed retries per call, mixed-model results, unvalidated sides); Gemini fallback (same risk when OpenAI is down: an honest "unmeasurable" is better).
+- **Impact:** **All:** set the two variables in your `.env` and restart the API; re-run any L5 result you want to show. **C:** the elisenda sheet from your run is not representative; please send the LLM cache entries of that run (files in `data/cache/llm` written at that time) so A can replay it.
 
