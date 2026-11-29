@@ -108,6 +108,12 @@ abstract final class Strings {
   static const dotLabel = 'Fabricación';
   static const dotUnknown = 'Fecha ilegible';
 
+  // Existing photos/videos (gallery on the phone, file dialog on the laptop).
+  static const fromGallery = 'Galería';
+  static const pickVideo = 'Elegir vídeo';
+  static const noCameraPreview =
+      'Sin cámara: pulsa el disparador para elegir una foto guardada';
+
   // Sidewall code breakdown (same fields as RODI's slide).
   static const sizeNotRead = 'Medida no leída';
   static const rawTextLabel = 'Texto leído';

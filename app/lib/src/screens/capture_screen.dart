@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 
 import '../api/rodi_api.dart';
 import '../capture/capture_service.dart';
+import '../capture/file_capture_service.dart';
 import '../capture/screen_awake.dart';
 import '../capture/shot_plan.dart';
 import '../l10n/strings.dart';
@@ -255,15 +256,18 @@ class _PhotoStageState extends State<PhotoStage>
     _feedback.forward(from: 0);
   }
 
-  Future<void> _shoot({ShotSlot? slot}) async {
+  /// Camera shot, or with [gallery] a photo chosen from the gallery / a file (same checks and queue).
+  Future<void> _shoot({ShotSlot? slot, bool gallery = false}) async {
     if (_busy) return;
     final target = slot ?? _active;
     if (target == null) return;
     setState(() => _busy = true);
-    HapticFeedback.mediumImpact();
+    if (!gallery) HapticFeedback.mediumImpact();
     try {
-      final outcome = await _c.shoot(slot: target);
-      if (!mounted) return;
+      final outcome = gallery
+          ? await _c.shootFromGallery(slot: target)
+          : await _c.shoot(slot: target);
+      if (!mounted || outcome == null) return; // picker cancelled
       if (outcome.isQueued) {
         _flash.forward(from: 0);
         setState(() => _advanceAfter(target));
@@ -283,8 +287,8 @@ class _PhotoStageState extends State<PhotoStage>
       if (widget.autoAdvance && _c.photosComplete && _chosen == null) {
         widget.onPhotosDone();
       }
-    } on CaptureException {
-      _toast(Strings.captureFailed);
+    } on CaptureException catch (e) {
+      if (!e.isCancelled) _toast(Strings.captureFailed);
     } on StateError {
       // slot full or no inspection: the buttons are disabled in those cases, nothing to do
     } finally {
@@ -422,6 +426,23 @@ class _PhotoStageState extends State<PhotoStage>
                       ),
                     ),
                   _Chips(controller: _c),
+                  // On the laptop build the shutter already opens a file, so the extra button is phone-only.
+                  if (_c.picker != null &&
+                      capture is! FileCaptureService &&
+                      active != null &&
+                      !full)
+                    Padding(
+                      padding: const EdgeInsets.only(top: RodiSpace.s),
+                      child: OutlinedButton.icon(
+                        key: const Key('from-gallery'),
+                        onPressed: _busy ? null : () => _shoot(gallery: true),
+                        icon: const Icon(Icons.photo_library_rounded),
+                        label: const Text(Strings.fromGallery),
+                        style: OutlinedButton.styleFrom(
+                          minimumSize: const Size(48, 48),
+                        ),
+                      ),
+                    ),
                   const SizedBox(height: RodiSpace.s),
                   _Controls(
                     busy: _busy,

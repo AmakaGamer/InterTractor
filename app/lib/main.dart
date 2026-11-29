@@ -1,9 +1,13 @@
 import 'dart:async';
+import 'dart:io' show Platform;
 
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 
 import 'src/api/rodi_api.dart';
 import 'src/capture/camera_capture_service.dart';
+import 'src/capture/file_capture_service.dart';
+import 'src/capture/media_picker.dart';
 import 'src/capture/image_processor.dart';
 import 'src/capture/luma_quality.dart';
 import 'src/report/sharer.dart';
@@ -31,14 +35,20 @@ typedef ControllerFactory = Future<InspectionController> Function(RodiApi api);
 
 RodiApi _httpApi(String baseUrl) => HttpRodiApi(baseUrl);
 
+/// Desktop builds (Windows) have no camera plugin: photos and videos come from files instead.
+bool get _isDesktop =>
+    !kIsWeb && (Platform.isWindows || Platform.isLinux || Platform.isMacOS);
+
 Future<InspectionController> _realController(RodiApi api) async {
   final store = await FileQueueStore.inAppDocuments();
+  final picker = ImagePickerMediaPicker();
   return InspectionController(
     api: api,
     queue: UploadQueue(api: api, store: store),
-    capture: CameraCaptureService(),
+    capture: _isDesktop ? FileCaptureService(picker) : CameraCaptureService(),
     imageProcessor: NativeImageProcessor(),
     qualityGate: const LumaQualityGate(),
+    picker: picker,
   );
 }
 

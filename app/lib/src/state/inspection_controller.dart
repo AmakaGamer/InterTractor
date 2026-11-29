@@ -6,6 +6,7 @@ import '../api/api_client.dart';
 import '../api/rodi_api.dart';
 import '../capture/capture_service.dart';
 import '../capture/image_processor.dart';
+import '../capture/media_picker.dart';
 import '../capture/quality_gate.dart';
 import '../capture/shot_plan.dart';
 import '../models/models.dart';
@@ -56,6 +57,7 @@ class InspectionController extends ChangeNotifier {
     required this.capture,
     required this.imageProcessor,
     this.qualityGate = const PassAllQualityGate(),
+    this.picker,
     ShotPlan? plan,
   }) : plan = plan ?? ShotPlan.standard() {
     queue.addListener(notifyListeners);
@@ -70,6 +72,9 @@ class InspectionController extends ChangeNotifier {
   final ImageProcessor imageProcessor;
   final QualityGate qualityGate;
   final ShotPlan plan;
+
+  /// Gallery / file picker for existing photos and videos; null hides the "Galería" buttons.
+  final MediaPicker? picker;
 
   Inspection? _inspection;
   Future<void>? _starting;
@@ -151,13 +156,47 @@ class InspectionController extends ChangeNotifier {
   /// Takes a photo for [slot] (default: [currentSlot]), downscales, runs the quality gate, queues it.
   /// Throws [StateError] when no inspection is open or the slot is full, [CaptureException] on camera errors.
   Future<ShotOutcome> shoot({ShotSlot? slot}) async {
+    final target = _shotTarget(slot);
+    return _processShot(await capture.takePhoto(), target);
+  }
+
+  /// Like [shoot] but with a photo chosen from the gallery / a file ([picker]); same downscale, quality
+  /// check and queue as a camera shot. Returns null when the user cancelled the picker.
+  /// Throws [StateError] when there is no [picker], no open inspection or the slot is full.
+  Future<ShotOutcome?> shootFromGallery({ShotSlot? slot}) async {
+    final pick = picker;
+    if (pick == null) throw StateError('No media picker');
+    final target = _shotTarget(slot);
+    final raw = await pick.pickPhoto();
+    if (raw == null || raw.isEmpty) return null;
+    return _processShot(raw, target);
+  }
+
+  /// Picks an existing walk-around video and queues it, like [stopVideo]. Null when cancelled.
+  Future<QueueItem?> pickVideo() async {
+    final pick = picker;
+    if (pick == null) throw StateError('No media picker');
+    if (!hasInspection) throw StateError('No open inspection');
+    final path = await pick.pickVideo();
+    if (path == null || path.isEmpty) return null;
+    try {
+      return await queue.enqueueVideo(path);
+    } on Object catch (e) {
+      throw VideoException('could not queue the picked video', cause: e);
+    }
+  }
+
+  ShotSlot _shotTarget(ShotSlot? slot) {
     final target = slot ?? currentSlot;
     if (!hasInspection) throw StateError('No open inspection');
     if (target == null) throw StateError('All required photos are taken');
     if (shotsFor(target) >= target.maxShots) {
       throw StateError('Slot ${target.id} is full');
     }
-    final raw = await capture.takePhoto();
+    return target;
+  }
+
+  Future<ShotOutcome> _processShot(Uint8List raw, ShotSlot target) async {
     final jpeg = await imageProcessor.downscale(raw);
     final verdict = await qualityGate.check(jpeg);
     if (!verdict.ok) {
