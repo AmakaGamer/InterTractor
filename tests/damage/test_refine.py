@@ -83,14 +83,21 @@ def test_box_inside_the_zoom_is_mapped_back_to_the_frame() -> None:
     assert box.h == pytest.approx(0.25 * 400 / H)
 
 
-def test_not_visible_gives_no_box() -> None:
+def test_unsure_answer_still_gives_its_best_guess_box() -> None:
+    outcome, box = interpret(RefineRead(visible=False, box_2d=[250, 500, 500, 750]), (100, 600, 400), W, H)
+    assert outcome is RefineOutcome.NOT_FOUND
+    assert box is not None and box.x == pytest.approx((100 + 0.5 * 400) / W)
+
+
+def test_unsure_answer_with_an_empty_box_is_a_failed_answer() -> None:
     outcome, box = interpret(RefineRead(visible=False, box_2d=[0, 0, 0, 0]), (0, 0, 400), W, H)
-    assert (outcome, box) == (RefineOutcome.NOT_FOUND, None)
+    assert (outcome, box) == (RefineOutcome.FAILED, None)
 
 
-def test_box_over_half_the_zoom_is_vague_and_gives_no_box() -> None:
+def test_box_over_half_the_zoom_is_vague_but_still_used() -> None:
     outcome, box = interpret(RefineRead(visible=True, box_2d=[0, 0, 900, 900]), (0, 0, 400), W, H)
-    assert (outcome, box) == (RefineOutcome.VAGUE, None)
+    assert outcome is RefineOutcome.VAGUE
+    assert box is not None and box.w == pytest.approx(0.9 * 400 / W)
 
 
 @pytest.mark.parametrize("box_2d", [[500, 500, 500, 600], [600, 500, 400, 700], [500, 500, 503, 503]])
@@ -230,15 +237,27 @@ def test_refined_box_replaces_the_detect_box_and_is_recorded(
     assert f"refine={REFINE_PROMPT_VERSION}" in (result.meta.prompt_version or "")
 
 
-def test_damage_the_model_cannot_point_at_keeps_its_photo_but_loses_the_circle(
-    make_video: VideoFactory, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+@pytest.mark.parametrize(
+    ("answer", "counter"),
+    [
+        ({"visible": False, "box_2d": [100, 100, 300, 300]}, "refine_not_found"),
+        ({"visible": True, "box_2d": [0, 0, 950, 950]}, "refine_vague"),
+        ({"visible": False, "box_2d": [0, 0, 0, 0]}, "refine_failed"),
+    ],
+)
+def test_every_damage_keeps_a_circle_whatever_the_zoom_answer(
+    make_video: VideoFactory,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    answer: dict[str, Any],
+    counter: str,
 ) -> None:
-    client = _Scripted(refine=lambda: {"visible": False, "box_2d": [0, 0, 0, 0]})
+    client = _Scripted(refine=lambda: answer)
     result = _run(make_video, tmp_path, monkeypatch, client, on=True)
-    best = _scuff(result).evidence[0]
-    assert best.bbox is None and best.crop_ref is None
-    assert (tmp_path / "out" / best.frame_ref).is_file()
-    assert result.meta.extra["refine_not_found"] >= 1
+    assert result.damages
+    for item in result.damages:
+        assert item.evidence and all(ev.bbox is not None and ev.crop_ref is not None for ev in item.evidence)
+    assert result.meta.extra[counter] >= 1
 
 
 def test_refine_call_failure_keeps_the_detect_box_and_the_result_ok(

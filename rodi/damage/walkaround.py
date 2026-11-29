@@ -862,9 +862,9 @@ def _make_evidence_lookup(
         out: list[Evidence] = []
         for rank, cand in enumerate(_distinct_best(cl, MAX_EVIDENCE)):
             frame = frames[cand.frame_index]
-            bbox: BBox | None = _bbox_of(cand)
-            if rank == 0 and refine is not None and bbox is not None:
-                bbox = refine(frame, bbox, cand, cl).bbox  # None: could not be located, frame without a box
+            bbox = _bbox_of(cand)
+            if rank == 0 and refine is not None:
+                bbox = refine(frame, bbox, cand, cl).bbox  # always a box (D-039)
             evidence, flags = build_evidence(frame, bbox, writer, _evidence_name(cl, len(out) + 1))
             flags_out.extend(flags)
             if evidence is not None:
