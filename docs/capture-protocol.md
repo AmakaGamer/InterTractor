@@ -11,9 +11,15 @@ Steerable wheels: turn fully towards the opposite side so the tread faces out. C
 
 Three shots, in order, all **portrait**, all with the tread filling ≥ 70% of the frame:
 
-1. **Top-down tread**, phone parallel to the tread, ~20 cm from the rubber. The main longitudinal groove is roughly
-   centred in the frame. Include the full width of the tread (shoulder to shoulder).
+1. **Oblique tread shot (≈ 30° tilt)**, phone ~20 cm from the rubber. Hold the phone so the long axis is parallel
+   to the tyre's rolling direction, then **tilt the top of the phone ~30° away from the tread** so the camera looks
+   down the groove at an angle, not straight down. The main longitudinal groove is roughly centred in the frame;
+   include the full width of the tread (shoulder to shoulder).
    Reference object (coin or template, see §2) sits **inside the centre groove**, flat against one wall.
+   *Why the tilt (D-022): the depth cue (`rodi/tread/depth.py`) reads the coin's visible rim band as a vertical
+   projection in image coords. A strict top-down shot collapses that projection to zero and the depth saturates at
+   the rim-thickness limits (~0.0 or ~3.5 mm). ~30° tilt is enough to recover the parallax without losing the coin's
+   circular silhouette the detector needs — coin aspect ratio should still read ≥ 0.75.*
 2. **Grazing-light tread**, same framing as (1), but with the phone torch on and the phone tilted 10–20° so the torch
    rakes the groove from one side. Shadows inside the groove must be visible. Used for depth-from-shadow and as a
    second method for the centre zone.
@@ -24,12 +30,15 @@ Framing guide drawn on the app:
 - A horizontal band marks "fill with tread".
 - Three vertical guides mark the three target grooves (inner, centre, outer).
 - A circle marks where to drop the reference object.
+- A tilt bubble / spirit-level overlay shows **target tilt 25-35°** (from gravity). Shots outside
+  20-40° are flagged `WRONG_TILT` and rejected — depth will be wildly off.
 
 Live checks the app runs before accepting a shot (fail → re-shoot, do not store):
-- Sharpness: Laplacian variance over tread ROI below a threshold → `BLURRY`.
+- Sharpness: Laplacian variance over tread ROI below threshold (35, per D-021) → `BLURRY`.
 - Exposure: > 2% clipped highlights with a glare spot in the groove → `GLARE`; mean luma < threshold → `UNDEREXPOSED`.
 - Framing: reference detector found the coin/template → otherwise `REFERENCE_NOT_FOUND`.
 - Resolution: shortest side < 1200 px → `LOW_RESOLUTION`.
+- Tilt: phone IMU pitch outside 20-40° from gravity → `WRONG_TILT` (new; see §1).
 
 ## 2. Reference objects (choose one, log which)
 
@@ -101,6 +110,7 @@ Also keep a sidecar `data/own/tread/references.csv` with `reference, id, rim_mm_
 | Tread cropped: a zone (inner/outer shoulder) missing  | Re-frame wider      | `PARTIAL_VIEW`                   |
 | Shortest side < 1200 px after downscale               | Re-shoot closer     | `LOW_RESOLUTION`                 |
 | Finger / tool over the groove or reference            | Re-shoot            | `OCCLUDED`                       |
+| Phone held strict top-down or steeper than ~40°       | Tilt ~30°, re-shoot | `WRONG_TILT`                     |
 
 If a zone cannot be measured from any of the 1–3 photos, that zone's `ZoneDepth` is emitted with
 `status="unmeasurable"` and the matching flag; the tyre result sets `needs_verification=true` so the app offers
