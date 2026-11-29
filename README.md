@@ -28,7 +28,7 @@ Python ≥ 3.11. No GPU needed. Without API keys, L1 works fully; L2/L5 return `
 | Variable | Meaning |
 |---|---|
 | `GEMINI_API_KEY`, `OPENAI_API_KEY` | provider keys (only the ones you use) |
-| `RODI_VLM_PROVIDER` | `gemini` (default) or `openai` |
+| `RODI_VLM_PROVIDER` | `openai` (use this, D-029; set `RODI_VLM_MODEL=gpt-5.4-mini`) or `gemini` (code default, not validated) |
 | `RODI_VLM_MODEL` | model id for that provider (never hardcoded; see "AI services used") |
 | `RODI_VLM_FALLBACK_PROVIDER`, `RODI_VLM_FALLBACK_MODEL` | optional second provider used automatically when the first is down (empty = none) |
 | `RODI_LLM_CACHE_DIR` | disk cache of model answers (default `data/cache/llm`, gitignored); a cache hit needs no network |
@@ -117,8 +117,8 @@ marked `origin: "mock"`: never use it for grading.
 ## AI services used (mandatory declaration)
 | Service | Used for | Model / version | Notes |
 |---|---|---|---|
-| Google Gemini API (`google-genai` 3.6.1) | L2 sidewall reading, L5 damage survey/detect/verify | `gemini-3.6-flash` via `RODI_VLM_MODEL` (verified live 2026-11-28, D-020) | default provider; structured JSON output, temperature 0; can hit 429 rate limits, then the OpenAI fallback answers |
-| OpenAI API (`openai` 3.60.0, Responses API) | same calls, as automatic fallback or chosen provider | `gpt-5.4-mini` (verified live 2026-11-28) | strict JSON-schema output; used for all our recorded L5 and L2 results (Gemini returned 503 / 429 quota exhausted on those days) |
+| Google Gemini API (`google-genai` 3.6.1) | supported for L2/L5, **not used** in our results or demo | `gemini-3.6-flash` via `RODI_VLM_PROVIDER=gemini` (reachable 2026-11-28, D-020) | not validated on our evals (quota/503 on the measuring days); D-029 keeps it off until it is |
+| OpenAI API (`openai` 3.60.0, Responses API) | L2 sidewall reading, L5 damage survey/detect/verify | `gpt-5.4-mini` via `RODI_VLM_PROVIDER=openai` + `RODI_VLM_MODEL` (D-029) | **primary**: every L2/L5 number in this README was measured with it; strict JSON-schema output, temperature 0 |
 | _B: L3 services, if any_ | | | |
 | _C: report/PDF services, if any_ | | | |
 
