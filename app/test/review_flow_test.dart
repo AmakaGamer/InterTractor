@@ -12,6 +12,7 @@ import 'package:rodi_vision/src/state/upload_queue.dart';
 import 'fakes/fake_capture_service.dart';
 import 'fakes/fake_queue_store.dart';
 import 'fakes/fake_rodi_api.dart';
+import 'fakes/intake_fixtures.dart';
 import 'fakes/report_fixtures.dart';
 
 const _fast = Duration(milliseconds: 10);
@@ -190,6 +191,32 @@ void main() {
     await t.pumpWidget(const SizedBox());
     await t.pump(const Duration(seconds: 2));
   }
+
+  testWidgets(
+    'intake shortcut appears with a walk-around result and opens the sheet; report card too',
+    (t) async {
+      api.intake = intakeFixture();
+      api.reports[ReportLang.es] = reportFixture(ReportLang.es);
+      await runToReview(t);
+      expect(find.byKey(const Key('openIntake')), findsNothing);
+      await finish(t, _results());
+      await t.ensureVisible(find.byKey(const Key('openIntake')));
+      await t.tap(find.byKey(const Key('openIntake')));
+      await pumpFor(t, 300);
+      expect(find.text('Hoja de recepción del vehículo'), findsOneWidget);
+      expect(api.calls, contains('getIntake'));
+      await t.tap(find.byTooltip('Back').last);
+      await pumpFor(t, 300);
+
+      await t.tap(find.byKey(const Key('finalize')));
+      await pumpFor(t, 400);
+      expect(find.byKey(const Key('intakeCard')), findsOneWidget);
+      await t.tap(find.byKey(const Key('intakeCard')));
+      await pumpFor(t, 300);
+      expect(find.byKey(const Key('intakeRow-1')), findsOneWidget);
+      await teardown(t);
+    },
+  );
 
   testWidgets('finalize stays enabled while only the video is processing', (
     t,

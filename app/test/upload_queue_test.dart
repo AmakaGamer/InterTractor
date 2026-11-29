@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
 
@@ -288,13 +289,17 @@ void main() {
     test(
       'a new bundle for a slot waits for the in-flight upload; the new job wins',
       () async {
-        api.latency = const Duration(milliseconds: 120);
+        final gate = api.holdPhotoUploads = Completer<void>();
+        addTearDown(() {
+          if (!gate.isCompleted) gate.complete();
+        });
         final q = makeQueue();
         await q.reset('insp-1');
         final first = await shoot(q);
         await waitFor(() => api.inFlightUploads == 1);
         // "Add another" while the first bundle is on the wire.
         final second = await shoot(q);
+        if (!gate.isCompleted) gate.complete();
         await q.idle();
 
         expect(api.uploads.map((u) => u.imageCount), [1, 2]); // old, then new
@@ -339,7 +344,10 @@ void main() {
     test(
       'restart restores pending shots, inspection id and slot state, then resumes uploading',
       () async {
-        api.latency = const Duration(milliseconds: 150);
+        final gate = api.holdPhotoUploads = Completer<void>();
+        addTearDown(() {
+          if (!gate.isCompleted) gate.complete();
+        });
         final q1 = makeQueue();
         await q1.reset('insp-7');
         await shoot(q1, p: TyrePosition.fl);
@@ -349,7 +357,11 @@ void main() {
           p: TyrePosition.rr,
         ); // third stays waiting (max 2 in flight)
         await waitFor(() => api.inFlightUploads == 2);
-        q1.dispose(); // simulated kill: nothing more is written by q1
+        // Simulated kill: q1 requests no more writes; flush lets the ones already requested land.
+        // Never read the manifest while q1 may still write it: on Windows the rename onto an open
+        // file fails and that snapshot is lost (this was the source of the flake).
+        q1.dispose();
+        await q1.flush();
 
         final persisted = await FileQueueStore(store.root).load();
         expect(persisted!.inspectionId, 'insp-7');
@@ -399,13 +411,11 @@ void main() {
         await q1.reset('insp-1');
         await shoot(q1);
         await waitFor(() => q1.items.single.state == UploadState.processing);
-        // The manifest write trails the in-memory state: wait until it says processing too.
-        for (var i = 0; i < 400; i++) {
-          final saved = await FileQueueStore(store.root).load();
-          if (saved?.items.single.state == UploadState.processing) break;
-          await Future<void>.delayed(const Duration(milliseconds: 5));
-        }
+        // Simulated kill, then let the already-requested writes land (no concurrent manifest reads).
         q1.dispose();
+        await q1.flush();
+        final saved = await FileQueueStore(store.root).load();
+        expect(saved!.items.single.state, UploadState.processing);
 
         final api2 = FakeRodiApi();
         api2.scriptJob('job-1', const [
@@ -475,6 +485,37 @@ void main() {
       );
     }
 
+    test(
+      'idle() resolves only after a failure is on disk (no write trails it)',
+      () async {
+        final q = makeQueue();
+        await q.reset('insp-1');
+        api.failNext([_unsupported]);
+        final item = await shoot(q);
+        await q.idle();
+        expect(item.state, UploadState.failed);
+        // Read straight away: a write still in flight would show the stale `uploading` snapshot.
+        final saved = await FileQueueStore(store.root).load();
+        expect(saved!.items.single.state, UploadState.failed);
+        expect(saved.items.single.errorCode, 'unsupported_media_type');
+      },
+    );
+
+    test(
+      'flush() after dispose leaves the manifest at the last requested state',
+      () async {
+        final q = makeQueue(poll: const Duration(minutes: 1));
+        await q.reset('insp-1');
+        await shoot(q);
+        await waitFor(() => q.items.single.state == UploadState.processing);
+        q.dispose();
+        await q.flush();
+        final saved = await FileQueueStore(store.root).load();
+        expect(saved!.items.single.state, UploadState.processing);
+        expect(saved.items.single.jobId, 'job-1');
+      },
+    );
+
     test('no manifest at all is a clean start', () async {
       final q = makeQueue();
       await q.restore();
@@ -502,17 +543,22 @@ void main() {
     test(
       'a queued upload of the slot is cancelled by the next shot (never sent)',
       () async {
-        api.latency = const Duration(milliseconds: 100);
+        final gate = api.holdPhotoUploads = Completer<void>();
+        addTearDown(() {
+          if (!gate.isCompleted) gate.complete();
+        });
         final q = makeQueue();
         await q.reset('insp-1');
         await shoot(q, p: TyrePosition.fl);
         await shoot(q, p: TyrePosition.fr);
+        await waitFor(() => api.inFlightUploads == 2);
         final waiting = await shoot(
           q,
           p: TyrePosition.rr,
         ); // third waits behind 2 in flight
         expect(waiting.state, UploadState.waiting);
         final bundled = await shoot(q, p: TyrePosition.rr);
+        if (!gate.isCompleted) gate.complete();
         await q.idle();
 
         expect(bundled.paths, hasLength(2));
@@ -576,17 +622,22 @@ void main() {
     test(
       'remove drops a waiting item and its file but not one in flight',
       () async {
-        api.latency = const Duration(milliseconds: 400);
+        final gate = api.holdPhotoUploads = Completer<void>();
+        addTearDown(() {
+          if (!gate.isCompleted) gate.complete();
+        });
         final q = makeQueue();
         await q.reset('insp-1');
         final a = await shoot(q, p: TyrePosition.fl);
         await shoot(q, p: TyrePosition.fr);
+        await waitFor(() => api.inFlightUploads == 2);
         final c = await shoot(q, p: TyrePosition.rr);
         final cPath = c.paths.first;
 
         expect(await q.remove(a.id), isFalse);
         expect(await q.remove(c.id), isTrue);
         expect(File(cPath).existsSync(), isFalse);
+        if (!gate.isCompleted) gate.complete();
         await q.idle();
         expect(api.uploads, hasLength(2));
       },

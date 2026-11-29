@@ -229,4 +229,73 @@ abstract final class Strings {
   static const reportShareFailed =
       'No se pudo compartir el PDF. Pulsa Compartir PDF para reintentar.';
   static const reportNewInspection = 'Nueva inspección';
+
+  // Intake sheet and signature (M2 L5). Sheet texts themselves come from the server.
+  static const intakeTitle = 'Hoja de recepción';
+  static const intakeEntryCard = 'Hoja de recepción y firma';
+  static const intakeEntryHint =
+      'Desperfectos detectados en la vuelta al coche y conformidad del cliente.';
+  static const intakeLoading = 'Preparando la hoja...';
+  static const intakeProcessing = 'El vídeo aún se está procesando.';
+  static const intakeUnusable =
+      'No se pudo analizar el vídeo. Añada los desperfectos a mano o repita el vídeo.';
+  static const intakeNotFound =
+      'No se encontró la inspección en el servidor. Pulsa Reintentar o vuelve a empezar.';
+  static const intakeNoDamages = 'Sin desperfectos registrados.';
+  static const sheetChanged =
+      'La lista de desperfectos ha cambiado. Revísela con el cliente y vuelva a firmar.';
+  static const intakeImageMissing = 'Imagen no disponible';
+  static const intakeConfirmed = 'Confirmado';
+  static const intakePending = 'Pendiente de verificar';
+  static const intakeStale = 'La lista cambió: hay que volver a firmar';
+  static const intakeUnsigned = 'Pendiente de firma';
+  static String intakeSigned(String? at) =>
+      at == null || at.isEmpty ? 'Firmada' : 'Firmada el $at';
+  static String intakeCounts(
+    int total,
+    int confirmed,
+    int pending,
+    int discarded,
+  ) =>
+      '$total ${total == 1 ? 'desperfecto' : 'desperfectos'}: '
+      '$confirmed ${confirmed == 1 ? 'confirmado' : 'confirmados'} · '
+      '$pending ${pending == 1 ? 'pendiente' : 'pendientes'} · '
+      '$discarded ${discarded == 1 ? 'descartado' : 'descartados'}';
+  static const intakeTick1 =
+      'Estoy conforme con el estado del vehículo descrito en esta hoja.';
+  static const intakeTick2 =
+      'Entiendo que los puntos «Pendiente de verificar» se comprobarán en persona antes de darlos por confirmados.';
+  static const intakeTickRequired = 'Marque la conformidad para firmar';
+  static const intakeCustomerName = 'Nombre del cliente (opcional)';
+  static const intakeReceptionist = 'Atendido por (opcional)';
+  static const intakeObservations = 'Observaciones (opcional)';
+  static const intakeSign = 'Firmar';
+  static const intakeSignAgain = 'Firmar de nuevo';
+  static const intakeSharePdf = 'Compartir PDF';
+  static const intakePreparingPdf = 'Preparando PDF...';
+  static const intakeBackToReport = 'Volver al informe';
+  static const intakeShareFailed =
+      'No se pudo compartir el PDF. Pulsa Compartir PDF para reintentar.';
+  static const intakeNameMaxChars = 80;
+  static const intakeObservationsMaxChars = 300;
+
+  static const signTitle = 'Firma del cliente';
+  static const signHint = 'Firme con el dedo en el recuadro';
+  static const signClear = 'Borrar';
+  static const signAccept = 'Aceptar firma';
+  static const signSaving = 'Guardando la firma…';
+  static const signSaved = 'Firma guardada';
+  static const signFailed = 'No se pudo guardar la firma. Inténtelo de nuevo.';
+  static const signEmpty =
+      'La firma está vacía. Firme con el dedo en el recuadro.';
+  static const signInvalid =
+      'La firma no es válida. Bórrela y vuelva a firmar.';
+  static const signTooBig =
+      'La firma es demasiado grande. Bórrela y firme de nuevo.';
+  static const signPendingNotAccepted =
+      'Marque también la casilla de los puntos pendientes de verificar.';
+  static const signTooLong = 'Alguno de los textos es demasiado largo.';
+
+  // Review screen shortcut
+  static const reviewOpenIntake = 'Hoja de recepción';
 }

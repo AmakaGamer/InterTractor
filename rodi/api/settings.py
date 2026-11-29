@@ -18,6 +18,8 @@ class ApiSettings(BaseSettings):
     cors_origins: list[str] = []
     # One JSON file per inspection. Created lazily by the store, never at import time.
     inspections_dir: Path = Path("data/inspections")
+    # Root of the L5 evidence frames/crops served by the artifacts route. None -> ``rodi.config.Settings.output_dir``.
+    artifacts_dir: Path | None = None
     # Uploaded photos/videos, stored under server-generated names.
     upload_dir: Path = Path("data/uploads")
     # Per-file size caps in MiB (guesses sized for phone photos / short walk-around clips).

@@ -10,6 +10,7 @@ import 'src/report/sharer.dart';
 import 'src/l10n/strings.dart';
 import 'src/screens/capture_screen.dart';
 import 'src/screens/connection_screen.dart';
+import 'src/screens/intake_screen.dart';
 import 'src/screens/report_screen.dart';
 import 'src/screens/review_screen.dart';
 import 'src/screens/vehicle_screen.dart';
@@ -71,6 +72,9 @@ class _RodiVisionAppState extends State<RodiVisionApp> {
   final _navigator = GlobalKey<NavigatorState>();
   InspectionController? _controller;
   bool _opening = false;
+
+  /// "Atendido por" remembered for this session only (memory, never stored).
+  String? _receptionistName;
 
   /// A check-in was begun and not yet finalized: "Empezar" must not silently wipe it.
   bool _inProgress = false;
@@ -211,6 +215,7 @@ class _RodiVisionAppState extends State<RodiVisionApp> {
       builder: (_) => ReviewScreen(
         controller: controller,
         onFinalize: () => _finalize(controller),
+        onOpenIntake: () => _openIntake(controller),
       ),
     );
     if (replace) {
@@ -236,6 +241,26 @@ class _RodiVisionAppState extends State<RodiVisionApp> {
           sharer: widget.sharer,
           stagePdf: widget.stagePdf,
           onNewInspection: () => _startNext(controller),
+          onOpenIntake: () => _openIntake(controller),
+        ),
+      ),
+    );
+  }
+
+  /// Intake sheet + signature; "Volver al informe" pops back to whatever screen opened it.
+  void _openIntake(InspectionController controller) {
+    final id = controller.inspectionId;
+    if (id == null) return;
+    _nav.push(
+      MaterialPageRoute<void>(
+        builder: (_) => IntakeScreen(
+          api: controller.api,
+          inspectionId: id,
+          sharer: widget.sharer,
+          stagePdf: widget.stagePdf,
+          initialReceptionist: _receptionistName,
+          onReceptionistChanged: (name) => _receptionistName = name,
+          onBackToReport: () => _nav.pop(),
         ),
       ),
     );

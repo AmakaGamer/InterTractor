@@ -76,6 +76,35 @@ abstract interface class RodiApi {
 
   /// The report as a PDF to share (GET /inspections/{id}/report.pdf). Rejects anything that is not a PDF.
   Future<ReportPdf> getReportPdf(String inspectionId, ReportLang lang);
+
+  /// Intake sheet as data (GET /inspections/{id}/intake.json). 409 `no_walkaround` / `walkaround_unusable`.
+  Future<IntakeView> getIntake(String inspectionId);
+
+  /// Intake sheet PDF (GET /inspections/{id}/intake.pdf). Rejects anything that is not a PDF.
+  Future<IntakePdf> getIntakePdf(String inspectionId);
+
+  /// Current conformity record, without the signature image.
+  Future<ConformityState> getConformity(String inspectionId);
+
+  /// Uploads the customer's signature ([signaturePng], PNG bytes kept in memory only) and ticks.
+  /// [sheetFingerprint] is the one of the IntakeView the customer saw (409 `sheet_changed` otherwise).
+  /// [acceptedPending] is required by the server only when the sheet has pending rows.
+  Future<ConformityState> putConformity(
+    String inspectionId, {
+    required Uint8List signaturePng,
+    required bool accepted,
+    required String sheetFingerprint,
+    bool? acceptedPending,
+    String? customerName,
+    String? receptionistName,
+    String? observations,
+  });
+
+  /// Clears the conformity record (idempotent); returns the cleared state.
+  Future<ConformityState> deleteConformity(String inspectionId);
+
+  /// JPEG bytes of a damage frame or crop referenced by [ref] (an `IntakeRow` ref). Rejects non-JPEG.
+  Future<Uint8List> getArtifact(String inspectionId, String ref);
 }
 
 /// [RodiApi] over HTTP with package:http. The app holds no API keys.
@@ -238,6 +267,119 @@ class HttpRodiApi implements RodiApi {
     );
   }
 
+  @override
+  Future<IntakeView> getIntake(String inspectionId) async =>
+      IntakeView.fromJson(
+        await _json('GET', '/inspections/${_seg(inspectionId)}/intake.json'),
+      );
+
+  @override
+  Future<IntakePdf> getIntakePdf(String inspectionId) async {
+    final response = await _sendRaw(
+      http.Request(
+        'GET',
+        _uri('/inspections/${_seg(inspectionId)}/intake.pdf'),
+      ),
+      uploadTimeout,
+    );
+    final bytes = response.bodyBytes;
+    if (!_isPdf(bytes)) {
+      throw ApiException(
+        Strings.errBadResponse,
+        code: 'bad_response',
+        statusCode: response.statusCode,
+      );
+    }
+    return IntakePdf(
+      filename: safePdfFilename(
+        response.headers['content-disposition'],
+        inspectionId,
+        prefix: 'hoja-recepcion',
+      ),
+      bytes: bytes,
+    );
+  }
+
+  @override
+  Future<ConformityState> getConformity(String inspectionId) async =>
+      ConformityState.fromJson(
+        await _json('GET', '/inspections/${_seg(inspectionId)}/conformity'),
+      );
+
+  @override
+  Future<ConformityState> putConformity(
+    String inspectionId, {
+    required Uint8List signaturePng,
+    required bool accepted,
+    required String sheetFingerprint,
+    bool? acceptedPending,
+    String? customerName,
+    String? receptionistName,
+    String? observations,
+  }) async {
+    // The signature and names are personal data: sent once, never logged or written to disk.
+    final request = http.MultipartRequest(
+      'PUT',
+      _uri('/inspections/${_seg(inspectionId)}/conformity'),
+    );
+    request.files.add(
+      http.MultipartFile.fromBytes(
+        'signature',
+        signaturePng,
+        filename: 'signature.png',
+      ),
+    );
+    request.fields['accepted'] = '$accepted';
+    request.fields['sheet_fingerprint'] = sheetFingerprint;
+    if (acceptedPending != null) {
+      request.fields['accepted_pending'] = '$acceptedPending';
+    }
+    for (final (key, value) in [
+      ('customer_name', customerName),
+      ('receptionist_name', receptionistName),
+      ('observations', observations),
+    ]) {
+      final text = value?.trim() ?? '';
+      if (text.isNotEmpty) request.fields[key] = text;
+    }
+    return ConformityState.fromJson(await _sendMultipart(request));
+  }
+
+  @override
+  Future<ConformityState> deleteConformity(String inspectionId) async =>
+      ConformityState.fromJson(
+        await _json('DELETE', '/inspections/${_seg(inspectionId)}/conformity'),
+      );
+
+  @override
+  Future<Uint8List> getArtifact(String inspectionId, String ref) async {
+    // Each segment is encoded so a ref can never alter the route (the server re-validates it).
+    final path = ref.split('/').map(_seg).join('/');
+    final response = await _sendRaw(
+      http.Request(
+        'GET',
+        _uri('/inspections/${_seg(inspectionId)}/artifacts/$path'),
+      ),
+      uploadTimeout,
+    );
+    final bytes = response.bodyBytes;
+    if (!_isJpeg(bytes)) {
+      throw ApiException(
+        Strings.errBadResponse,
+        code: 'bad_response',
+        statusCode: response.statusCode,
+      );
+    }
+    return bytes;
+  }
+
+  /// JPEG magic bytes `FF D8 FF`.
+  static bool _isJpeg(Uint8List bytes) =>
+      bytes.length > 3 &&
+      bytes[0] == 0xFF &&
+      bytes[1] == 0xD8 &&
+      bytes[2] == 0xFF;
+
   /// `%PDF-` magic bytes.
   static bool _isPdf(Uint8List bytes) =>
       bytes.length > 5 &&
@@ -249,7 +391,11 @@ class HttpRodiApi implements RodiApi {
 
   /// File name from Content-Disposition, reduced to `[A-Za-z0-9._-]` and ending in `.pdf`;
   /// falls back to `informe-<first 8 chars of the id>.pdf`. Never contains a path.
-  static String safePdfFilename(String? contentDisposition, String id) {
+  static String safePdfFilename(
+    String? contentDisposition,
+    String id, {
+    String prefix = 'informe',
+  }) {
     final match = RegExp(
       r'filename="?([^";]+)"?',
     ).firstMatch(contentDisposition ?? '');
@@ -259,7 +405,7 @@ class HttpRodiApi implements RodiApi {
     );
     if (!name.toLowerCase().endsWith('.pdf') || name.length <= 4) {
       final short = id.replaceAll(RegExp(r'[^A-Za-z0-9]'), '');
-      name = 'informe-${short.length > 8 ? short.substring(0, 8) : short}.pdf';
+      name = '$prefix-${short.length > 8 ? short.substring(0, 8) : short}.pdf';
     }
     return name;
   }
