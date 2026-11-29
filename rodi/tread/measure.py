@@ -161,6 +161,11 @@ def _combine_measured_zone(zone: TreadZone, items: list[ZoneDepth]) -> ZoneDepth
     flags = list(flags_dict.values())
     u_mm = best.uncertainty_mm if best.uncertainty_mm is not None else _U_SCALE_MM
     status = _zone_status(u_mm, flags)
+    # Never promote a guessed-zone candidate back to OK: the depth may be sharp
+    # but the zone label itself is a heuristic, which `_zone_status` cannot see
+    # (the "zone guessed" flag has code OTHER, outside its non-blocking set).
+    if status is Status.OK and any(item.status is Status.LOW_CONFIDENCE for item in items):
+        status = Status.LOW_CONFIDENCE
     return ZoneDepth(
         zone=zone,
         depth_mm=best.depth_mm,
