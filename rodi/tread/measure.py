@@ -36,8 +36,8 @@ from rodi.tread.grooves import find_grooves
 from rodi.tread.preprocess import preprocess
 from rodi.tread.quality import QualityReport, check_image
 from rodi.tread.scale import compute_scale
-from rodi.tread.types import CoinDetection, CoinSpec, DepthEstimate, Groove, Preprocessed, Scale
-from rodi.tread.zones import assign_zones
+from rodi.tread.types import COIN_EUR2, CoinDetection, CoinSpec, DepthEstimate, Groove, Preprocessed, Scale
+from rodi.tread.zones import assign_zones, parse_zone, zone_from_filename
 
 logger = logging.getLogger(__name__)
 
@@ -161,6 +161,11 @@ def _combine_measured_zone(zone: TreadZone, items: list[ZoneDepth]) -> ZoneDepth
     flags = list(flags_dict.values())
     u_mm = best.uncertainty_mm if best.uncertainty_mm is not None else _U_SCALE_MM
     status = _zone_status(u_mm, flags)
+    # Never promote a guessed-zone candidate back to OK: the depth may be sharp
+    # but the zone label itself is a heuristic, which `_zone_status` cannot see
+    # (the "zone guessed" flag has code OTHER, outside its non-blocking set).
+    if status is Status.OK and any(item.status is Status.LOW_CONFIDENCE for item in items):
+        status = Status.LOW_CONFIDENCE
     return ZoneDepth(
         zone=zone,
         depth_mm=best.depth_mm,
@@ -381,6 +386,58 @@ def _aggregate_flags(flags_per_image: list[list[Flag]]) -> list[Flag]:
 
 
 # ---------------------------------------------------------------------------
+# Per-photo zone tags (D-043)
+# ---------------------------------------------------------------------------
+
+# Message on a zone whose coin was assigned from its position in the frame
+# (no tag from the caller, no filename suffix). The image-thirds guess can put a
+# centre-groove coin in "inner"/"outer", so such a reading is never ``ok``.
+_ZONE_GUESSED_MSG = (
+    "zone guessed from the coin's position in the photo; tag the photo with its groove "
+    "(inner/centre/outer, e.g. FL_inner.jpg) to measure it reliably"
+)
+
+
+def _resolve_zone_hints(
+    image_list: list[Path],
+    zones: Sequence[object] | None,
+    zone_hint: TreadZone | None,
+) -> tuple[list[TreadZone | None], list[Flag]]:
+    """One zone hint per image: ``zones[i]`` > ``zone_hint`` > filename suffix > None (guess).
+
+    A ``zones`` list of the wrong length is ignored as a whole (we cannot tell which
+    entry belongs to which photo) and reported with a flag; an unknown entry is None.
+    """
+    flags: list[Flag] = []
+    per_image: list[TreadZone | None] = [None] * len(image_list)
+    if zones is not None:
+        if len(zones) == len(image_list):
+            per_image = [parse_zone(z) for z in zones]
+        else:
+            flags.append(
+                _flag(
+                    FlagCode.OTHER,
+                    f"{len(zones)} zone tags for {len(image_list)} photos; zone tags ignored",
+                    field="zones",
+                )
+            )
+    return [
+        hint if hint is not None else (zone_hint if zone_hint is not None else zone_from_filename(path))
+        for hint, path in zip(per_image, image_list, strict=True)
+    ], flags
+
+
+def _mark_zone_guessed(zd: ZoneDepth) -> ZoneDepth:
+    """A measured zone whose zone came from the image-thirds guess: LOW_CONFIDENCE + flag."""
+    return zd.model_copy(
+        update={
+            "status": Status.LOW_CONFIDENCE,
+            "flags": [*zd.flags, _flag(FlagCode.OTHER, _ZONE_GUESSED_MSG, field="zone")],
+        }
+    )
+
+
+# ---------------------------------------------------------------------------
 # Public entry point
 # ---------------------------------------------------------------------------
 
@@ -392,6 +449,7 @@ def measure_tread(
     position: TyrePosition | None = None,
     coin_spec: CoinSpec | None = None,
     zone_hint: TreadZone | None = None,
+    zones: Sequence[TreadZone | str | None] | None = None,
 ) -> TreadResult:
     """End-to-end L3 pipeline for one tyre; never raises.
 
@@ -404,7 +462,14 @@ def measure_tread(
     position:
         Optional tyre position on the vehicle.
     coin_spec:
-        Physical coin specification (default: 1-euro nominal dimensions).
+        Physical coin specification (default: €2 nominal, the capture-protocol coin).
+    zone_hint:
+        One zone for every image (the eval's one-row-per-zone calls).
+    zones:
+        One zone per image, parallel to ``images`` (``None`` = unknown). Wins over
+        ``zone_hint``; a list of the wrong length is ignored with a flag. Images
+        without a tag fall back to the filename suffix (``FL_inner.jpg``), then to
+        the image-thirds guess, which makes that zone ``low_confidence``.
 
     Returns
     -------
@@ -416,7 +481,7 @@ def measure_tread(
     image_list = list(images)
     logger.debug("measure_tread: element_id=%r images=%d", element_id, len(image_list))
 
-    spec = coin_spec if coin_spec is not None else CoinSpec()
+    spec = coin_spec if coin_spec is not None else COIN_EUR2
 
     # --- empty input ---
     if not image_list:
@@ -446,7 +511,8 @@ def measure_tread(
         flags_per_image.append(flags)
         reports.append(report)
 
-    agg_flags = _aggregate_flags(flags_per_image)
+    hints, hint_flags = _resolve_zone_hints(image_list, zones, zone_hint)
+    agg_flags = _aggregate_flags([hint_flags, *flags_per_image])
     source_files = [p.name for p in image_list]
 
     # --- per-image pipeline ---
@@ -462,7 +528,7 @@ def measure_tread(
         if zone_fallback[zone] is None:
             zone_fallback[zone] = zd
 
-    for path, report, img_flags in zip(image_list, reports, flags_per_image, strict=True):
+    for path, report, img_flags, hint in zip(image_list, reports, flags_per_image, hints, strict=True):
         # Skip images that failed the quality gate with blocking flags.
         if report is None or not report.usable:
             blocking = [f for f in img_flags if f.code in _BLOCKING_FLAGS]
@@ -478,7 +544,7 @@ def measure_tread(
             continue
 
         try:
-            per_zone = _process_one_image(path, spec, zone_hint=zone_hint)
+            per_zone = _process_one_image(path, spec, zone_hint=hint)
         except Exception as exc:
             logger.exception("unexpected error processing %s: %s", path.name, exc)
             for zone in _ZONES_ALL:
@@ -490,6 +556,8 @@ def measure_tread(
             if candidate is None:
                 continue
             if candidate.measured:
+                if hint is None:
+                    candidate = _mark_zone_guessed(candidate)
                 zone_measured[zone].append(candidate)
             else:
                 _record_fallback(zone, candidate)

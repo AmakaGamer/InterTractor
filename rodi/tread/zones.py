@@ -17,6 +17,8 @@ first, matching the sorted input from stage 3).
 from __future__ import annotations
 
 import logging
+import re
+from pathlib import Path
 
 from rodi.contracts import TreadZone
 from rodi.tread.types import Groove
@@ -135,3 +137,39 @@ def _assign_fewer_than_three(grooves: list[Groove], image_width: int) -> dict[Tr
         result[zone] = winner
 
     return result
+
+
+# ---------------------------------------------------------------------------
+# Zone tags supplied by the caller (D-043): per-photo zone, filename suffix
+# ---------------------------------------------------------------------------
+
+# Accepted spellings: the ``labels.csv`` zone spellings (``rodi.scoring.ZONE_ALIASES``), which the CLI also uses
+# for file names (``inner.jpg``, ``FL_inner.jpg``, ``FL-mid.jpg``). Numeric/letter suffixes carry no zone.
+_ZONE_ALIASES: dict[str, TreadZone] = {
+    "inner": TreadZone.INNER,
+    "in": TreadZone.INNER,
+    "int": TreadZone.INNER,
+    "interior": TreadZone.INNER,
+    "centre": TreadZone.CENTRE,
+    "center": TreadZone.CENTRE,
+    "mid": TreadZone.CENTRE,
+    "middle": TreadZone.CENTRE,
+    "outer": TreadZone.OUTER,
+    "out": TreadZone.OUTER,
+    "ext": TreadZone.OUTER,
+    "exterior": TreadZone.OUTER,
+}
+
+
+def parse_zone(value: object) -> TreadZone | None:
+    """``TreadZone`` or an accepted spelling (case/whitespace-insensitive) -> zone; anything else -> None."""
+    if isinstance(value, TreadZone):
+        return value
+    if not isinstance(value, str):
+        return None
+    return _ZONE_ALIASES.get(value.strip().lower())
+
+
+def zone_from_filename(path: Path) -> TreadZone | None:
+    """Zone from the last ``_``/``-`` token of the file stem (``inner.jpg``, ``FL_inner.jpg`` -> INNER), else None."""
+    return parse_zone(re.split(r"[_-]", path.stem)[-1])

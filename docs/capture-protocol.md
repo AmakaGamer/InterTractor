@@ -1,57 +1,52 @@
-# Tread capture protocol — v0
+# Tread capture protocol — v0.2
 
-> v0, will be revised after baseline results (`eval/l3_eval.py` CV on ≥ 20 tyres).
+> v0.2 (2026-11-29, D-043): face-on €2 coin, **one photo per zone**, each photo tagged with its zone.
+> Replaces the ~30° tilt / rim-band model of v0.1 (D-033's capture part; its coin-first ROI stays).
+> Measured so far on 2 tyres / 6 zones only (`docs/experiments/l3.md`); revise after more labelled tyres.
 
-Goal: 1–3 phone photos per tyre that let L3 measure the inner, centre and outer grooves with MAE ≤ 0.5 mm.
-Receptionist budget: < 1 minute per tyre. Any mounted reference must be removable in seconds.
+Goal: 3 phone photos per tyre (inner, centre, outer) that let L3 measure each groove with MAE ≤ 0.5 mm.
+Receptionist budget: < 1 minute per tyre (3 shots × 2–3 s + moving the coin).
 
 ## 1. What to shoot per tyre
 
 Steerable wheels: turn fully towards the opposite side so the tread faces out. Chock the car.
 
-Three shots, in order, all **portrait**, all with the tread filling ≥ 70% of the frame:
+Three shots, one per zone, in the order **inner → centre → outer**:
 
-1. **Oblique tread shot (≈ 30° tilt)**, phone ~20 cm from the rubber. Hold the phone so the long axis is parallel
-   to the tyre's rolling direction, then **tilt the top of the phone ~30° away from the tread** so the camera looks
-   down the groove at an angle, not straight down. The main longitudinal groove is roughly centred in the frame;
-   include the full width of the tread (shoulder to shoulder).
-   Reference object (coin or template, see §2) sits **inside the centre groove**, flat against one wall.
-   *Why the tilt (D-033): the depth cue (`rodi/tread/depth.py`) reads the coin's visible rim band as a vertical
-   projection in image coords. A strict top-down shot collapses that projection to zero and the depth saturates at
-   the rim-thickness limits (~0.0 or ~3.5 mm). ~30° tilt is enough to recover the parallax without losing the coin's
-   circular silhouette the detector needs — coin aspect ratio should still read ≥ 0.75.*
-2. **Grazing-light tread**, same framing as (1), but with the phone torch on and the phone tilted 10–20° so the torch
-   rakes the groove from one side. Shadows inside the groove must be visible. Used for depth-from-shadow and as a
-   second method for the centre zone.
-3. **Inner-edge close-up** (optional, only if the shoulder is hidden in shot 1): angle the phone 20–30° towards the
-   inner shoulder so the inner groove and a wear-indicator bar are both visible; reference in the inner groove.
+1. Stand a **€2 coin upright in the groove** of that zone (pick the deepest-looking longitudinal groove in the zone,
+   see §3), edge down on the groove floor, **face toward the camera**, the coin plane across the groove.
+2. Hold the phone at tread height, ~20 cm away, **looking straight at the coin face** (no tilt needed): the whole
+   coin disc and the rib top on both sides of it must be visible and sharp.
+3. Take the photo, move the coin to the next zone's groove, repeat.
 
-Framing guide drawn on the app:
-- A horizontal band marks "fill with tread".
-- Three vertical guides mark the three target grooves (inner, centre, outer).
-- A circle marks where to drop the reference object.
-- A tilt bubble / spirit-level overlay shows **target tilt 25-35°** (from gravity). Shots outside
-  20-40° are flagged `WRONG_TILT` and rejected — depth will be wildly off.
+*Why (bda4c51, `rodi/tread/depth.py`):* depth = coin diameter (25.75 mm) − the visible part of the coin above the
+rib top, with the coin's own diameter as the mm/px scale. The rib top is found in two narrow strips just beside the
+coin (`rodi/tread/groove_roi.py`), so they must be in frame and free of fingers.
 
-Live checks the app runs before accepting a shot (fail → re-shoot, do not store):
-- Sharpness: Laplacian variance over tread ROI below threshold (35, per D-032) → `BLURRY`.
-- Exposure: > 2% clipped highlights with a glare spot in the groove → `GLARE`; mean luma < threshold → `UNDEREXPOSED`.
-- Framing: reference detector found the coin/template → otherwise `REFERENCE_NOT_FOUND`.
-- Resolution: shortest side < 1200 px → `LOW_RESOLUTION`.
-- Tilt: phone IMU pitch outside 20-40° from gravity → `WRONG_TILT` (new; see §1).
+**Each photo carries its zone.** In the app the shot's zone is known from the step and sent with the upload; in the
+correction-script test set it is the file name: `l3/<tyre_id>/inner.jpg`, `centre.jpg`, `outer.jpg` (also
+`<tyre_id>_inner.jpg`, and the `labels.csv` spellings `center`, `middle`, `mid`, `in`, `interior`, `out`, `exterior`). An untagged photo still runs, but its zone is guessed from where the
+coin sits in the frame, and that zone is reported `low_confidence` with a "tag the photo" flag.
 
-## 2. Reference objects (choose one, log which)
+Framing guide drawn on the app (C):
+- A coin outline where the coin should appear, with the rib-top line just below the top of the frame guide.
+- The step title names the zone ("Moneda de 2 € en el surco interior / central / exterior").
 
-- **€1 coin**: the gold outer rim is nominally 3.5 mm tall; measure every coin we use with calipers and record the
-  actual height in `data/own/tread/references.csv`. Insert vertically into the groove, rim flat against one wall, so
-  the camera sees the visible band above the groove floor. One coin per groove.
-- **Printed template** (`data/own/tread/template_A4.pdf`): black-and-white ArUco marker + millimetric scale printed
-  at 100% on matte paper, laminated. Press against the tread next to the groove so the scale is coplanar with the
-  rib top.
-- **Metal ruler** (fallback): press on edge into the groove; harder for the receptionist, only for our calibration set.
+Live checks before accepting a shot (fail → re-shoot advice; the backend has the final say):
+- Sharpness: Laplacian variance below threshold (35, per D-032) → `BLURRY` (advisory, the measurement still runs).
+- Exposure: mean luma outside 40–220 → `UNDEREXPOSED` / `OVEREXPOSED` (blocking).
+- Reference: coin not found → `REFERENCE_NOT_FOUND` (that zone is unmeasurable → manual entry).
+- Resolution: shortest side < 1200 px → `LOW_RESOLUTION` (blocking).
 
-One reference object per photo is enough. Always include the receptionist's thumb out of frame — no fingers over
-the groove or the reference.
+## 2. Reference object
+
+- **€2 coin** (default; `COIN_EUR2`, 25.75 mm diameter): the backend assumes it unless told otherwise. Use the same
+  coin for all three shots; any clean €2 coin works (diameter tolerance is a few hundredths of a mm).
+- **€1 coin** (23.25 mm): only in our labelled set with `reference=coin_eur1` in `labels.csv`; the app and the
+  correction script assume €2.
+- Printed template / ruler: not supported by the current method.
+
+One coin per photo. Keep fingers out of the frame around the coin and the rib top.
 
 ## 3. Zone definitions (match `TreadZone` in `rodi/contracts.py`)
 
@@ -147,6 +142,9 @@ Phone-side `QualityReason` is a stable string; rename needs a `/contract-change`
 because it also appears in the Spanish strings table (`strings.dart`).
 
 ### 7.2 New: tilt check (D-033 is only enforceable on the phone)
+
+> **Obsolete in v0.2:** the face-on coin method does not need a tilt; this check and `WRONG_TILT` are not
+> required. Kept for history until C removes the tilt guidance from the app.
 
 The visible-rim-band formula in `depth.py` needs an oblique shot. The
 backend cannot distinguish a top-down framing from an undetectable coin —
