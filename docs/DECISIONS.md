@@ -406,3 +406,18 @@ Template:
 - **Impact:** **B:** the tread guide shows three zones INT/CENTRO/EXT across the frame; tell C if your capture protocol
   needs another framing (it is one painter in `framing_guide.dart`). **A:** none (same uploads, same slots). Tests:
   `app/test/luma_quality_test.dart`, `guided_capture_test.dart`. Not yet seen on the real phone.
+
+## D-035 · Check-in vs check-out in the API and app; "next step" line on the review screen
+- **When / who:** Sun 2026-11-29 · C
+- **Status:** active
+- **Decision:** `GET /inspections/{id}/diff/{checkin_id}` wraps A's `compare_walkarounds` (no new logic; errors in
+  CONTRACT.md §5). The app remembers the last finished inspection for the session (memory only) and, when the next
+  one has a walk-around, the review shows "Comparar con la inspección anterior" → `DiffScreen`: new damages first
+  (with a hand-over hint), then the ones already there, then the ones not seen now; "not comparable" is said, never
+  hidden. The review also shows one `ReviewNextStep` line: failed uploads > processing > N points to check > done.
+- **Why:** the L5 extra is visible in the demo with two inspections of the same car; a receptionist always knows the
+  next action.
+- **Alternatives:** picking the check-in from a list (needs a list endpoint and plate search: later); comparing on the
+  phone (logic duplicated).
+- **Impact:** **A:** none (route only calls `rodi.damage.diff`). Demo: finish a check-in, then start a new inspection
+  of the same car and record again.
