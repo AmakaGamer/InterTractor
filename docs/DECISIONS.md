@@ -421,3 +421,19 @@ Template:
   phone (logic duplicated).
 - **Impact:** **A:** none (route only calls `rodi.damage.diff`). Demo: finish a check-in, then start a new inspection
   of the same car and record again.
+
+## D-036 · L5 E5: per-stage model settings, gpt-5.5 detect stays opt-in, no clean claim next to a candidate
+- **When / who:** Sun 2026-11-29 · A
+- **Status:** active (5 cars, 29 GT items; one TP ≈ 0.035 F1)
+- **Decision:** (1) New settings `RODI_L5_DETECT_MODEL`, `RODI_L5_CONDITION_MODEL` (blank = the default `vlm_model`,
+  D-029) and `RODI_L5_CONDITION_IMAGES`; defaults unchanged, so the default run and its cache are the same as before.
+  (2) The default detect model stays `gpt-5.4-mini`. `gpt-5.5` for detect is opt-in: tune F1 0.579 → 0.650, but the
+  held-out car 0.667 → 0.444 and all-cars high-severity recall 0.727 → 0.636 (more precise, fewer finds). (3) The
+  condition check stays off (adds nothing on top of gpt-5.5 detect). (4) E5-C: a zone bordering any damage candidate
+  (zone adjacency table, compatible side, adjacent bumper third) is listed "not seen", never "Sin daños apreciables".
+- **Why:** on a check-in sheet a missed pre-existing damage costs more than a false item the receptionist rejects
+  (D-006). E5-C only withdraws claims: wrong clean claims 6 → 3 on all cars, F1 unchanged (`docs/experiments/l5.md`).
+- **Alternatives:** gpt-5.5 detect by default (higher precision, lower recall, ~+1 call/video and a pricier model);
+  `DROP_BELOW` 0.25 with gpt-5.5 (F1 0.681 on tune but precision 0.667 < 0.70 floor).
+- **Impact:** **C:** the intake sheet lists fewer zones as clean (more "no revisado"); no contract or API change.
+  **All:** `RODI_L5_DETECT_MODEL=gpt-5.5` is available if precision matters more in a demo; cold runs then cost more.
