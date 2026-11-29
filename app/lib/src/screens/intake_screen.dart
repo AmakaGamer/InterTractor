@@ -56,6 +56,7 @@ class IntakeScreen extends StatefulWidget {
     required this.inspectionId,
     required this.onBackToReport,
     this.sharer = const SharePlusSharer(),
+    this.saver = const FileSaverPdfSaver(),
     this.stagePdf = stagePdfInTemp,
     this.initialReceptionist,
     this.onReceptionistChanged,
@@ -65,6 +66,7 @@ class IntakeScreen extends StatefulWidget {
   final String inspectionId;
   final VoidCallback onBackToReport;
   final Sharer sharer;
+  final PdfSaver saver;
   final PdfStager stagePdf;
 
   /// Remembered for the session by the caller (memory only).
@@ -226,6 +228,25 @@ class _IntakeScreenState extends State<IntakeScreen> {
       _snack(intakeErrorText(e));
     } on Exception {
       _snack(Strings.intakeShareFailed);
+    } finally {
+      if (mounted) setState(() => _sharing = false);
+    }
+  }
+
+  /// "Descargar PDF": same PDF as the share, saved where the user chooses.
+  Future<void> _download() async {
+    if (_sharing) return;
+    setState(() => _sharing = true);
+    try {
+      final pdf = await widget.api.getIntakePdf(widget.inspectionId);
+      final saved = await widget.saver.savePdf(
+        ReportPdf(filename: pdf.filename, bytes: pdf.bytes),
+      );
+      if (saved) _snack(Strings.pdfSaved);
+    } on ApiException catch (e) {
+      _snack(intakeErrorText(e));
+    } on Exception {
+      _snack(Strings.pdfSaveFailed);
     } finally {
       if (mounted) setState(() => _sharing = false);
     }
@@ -504,6 +525,13 @@ class _IntakeScreenState extends State<IntakeScreen> {
               label: Text(
                 _sharing ? Strings.intakePreparingPdf : Strings.intakeSharePdf,
               ),
+            ),
+            const SizedBox(height: RodiSpace.s),
+            OutlinedButton.icon(
+              key: const Key('downloadIntake'),
+              onPressed: _sharing ? null : _download,
+              icon: const Icon(Icons.download_rounded),
+              label: const Text(Strings.downloadPdf),
             ),
             const SizedBox(height: RodiSpace.s),
             OutlinedButton(

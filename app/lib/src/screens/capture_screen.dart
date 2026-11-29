@@ -426,23 +426,43 @@ class _PhotoStageState extends State<PhotoStage>
                       ),
                     ),
                   _Chips(controller: _c),
-                  // On the laptop build the shutter already opens a file, so the extra button is phone-only.
-                  if (_c.picker != null &&
-                      capture is! FileCaptureService &&
-                      active != null &&
-                      !full)
-                    Padding(
-                      padding: const EdgeInsets.only(top: RodiSpace.s),
-                      child: OutlinedButton.icon(
-                        key: const Key('from-gallery'),
-                        onPressed: _busy ? null : () => _shoot(gallery: true),
-                        icon: const Icon(Icons.photo_library_rounded),
-                        label: const Text(Strings.fromGallery),
-                        style: OutlinedButton.styleFrom(
-                          minimumSize: const Size(48, 48),
-                        ),
-                      ),
+                  Padding(
+                    padding: const EdgeInsets.only(top: RodiSpace.s),
+                    child: Wrap(
+                      alignment: WrapAlignment.center,
+                      spacing: RodiSpace.s,
+                      children: [
+                        // On the laptop build the shutter already opens a file, so this one is phone-only.
+                        if (_c.picker != null &&
+                            capture is! FileCaptureService &&
+                            active != null &&
+                            !full)
+                          OutlinedButton.icon(
+                            key: const Key('from-gallery'),
+                            onPressed: _busy
+                                ? null
+                                : () => _shoot(gallery: true),
+                            icon: const Icon(Icons.photo_library_rounded),
+                            label: const Text(Strings.fromGallery),
+                            style: OutlinedButton.styleFrom(
+                              minimumSize: const Size(48, 48),
+                            ),
+                          ),
+                        // Testing one tyre (or a tyre is not accessible): go on without the other photos.
+                        if (!complete)
+                          TextButton.icon(
+                            key: const Key('skip-photos'),
+                            onPressed: _busy ? null : widget.onPhotosDone,
+                            icon: const Icon(Icons.skip_next_rounded),
+                            label: const Text(Strings.skipPhotos),
+                            style: TextButton.styleFrom(
+                              foregroundColor: RodiColors.white,
+                              minimumSize: const Size(48, 48),
+                            ),
+                          ),
+                      ],
                     ),
+                  ),
                   const SizedBox(height: RodiSpace.s),
                   _Controls(
                     busy: _busy,

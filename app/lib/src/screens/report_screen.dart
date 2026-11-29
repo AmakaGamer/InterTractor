@@ -35,6 +35,7 @@ class ReportScreen extends StatefulWidget {
     required this.onNewInspection,
     this.onOpenIntake,
     this.sharer = const SharePlusSharer(),
+    this.saver = const FileSaverPdfSaver(),
     this.stagePdf = stagePdfInTemp,
   });
 
@@ -47,6 +48,7 @@ class ReportScreen extends StatefulWidget {
   /// Opens the intake sheet and signature; null hides the card.
   final VoidCallback? onOpenIntake;
   final Sharer sharer;
+  final PdfSaver saver;
   final PdfStager stagePdf;
 
   @override
@@ -113,6 +115,22 @@ class _ReportScreenState extends State<ReportScreen> {
       _snack(e.statusCode == 404 ? Strings.reportNotFound : e.message);
     } on Exception {
       _snack(Strings.reportShareFailed);
+    } finally {
+      if (mounted) setState(() => _sharing = false);
+    }
+  }
+
+  /// "Descargar PDF": same PDF as the share, saved where the user chooses.
+  Future<void> _download() async {
+    if (_sharing) return;
+    setState(() => _sharing = true);
+    try {
+      final pdf = await widget.api.getReportPdf(widget.inspectionId, _lang);
+      if (await widget.saver.savePdf(pdf)) _snack(Strings.pdfSaved);
+    } on ApiException catch (e) {
+      _snack(e.statusCode == 404 ? Strings.reportNotFound : e.message);
+    } on Exception {
+      _snack(Strings.pdfSaveFailed);
     } finally {
       if (mounted) setState(() => _sharing = false);
     }
@@ -243,6 +261,13 @@ class _ReportScreenState extends State<ReportScreen> {
             label: Text(
               _sharing ? Strings.reportPreparingPdf : Strings.reportSharePdf,
             ),
+          ),
+          const SizedBox(height: RodiSpace.s),
+          OutlinedButton.icon(
+            key: const Key('downloadPdf'),
+            onPressed: _sharing ? null : _download,
+            icon: const Icon(Icons.download_rounded),
+            label: const Text(Strings.downloadPdf),
           ),
           const SizedBox(height: RodiSpace.s),
           OutlinedButton(

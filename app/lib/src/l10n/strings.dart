@@ -110,6 +110,8 @@ abstract final class Strings {
 
   // Existing photos/videos (gallery on the phone, file dialog on the laptop).
   static const fromGallery = 'Galería';
+  static const skipPhotos = 'Saltar al vídeo';
+  static const skipVideo = 'Saltar vídeo';
   static const pickVideo = 'Elegir vídeo';
   static const noCameraPreview =
       'Sin cámara: pulsa el disparador para elegir una foto guardada';
@@ -268,6 +270,9 @@ abstract final class Strings {
   static const reportNotFound =
       'No se encontró la inspección en el servidor. Pulsa Reintentar o vuelve a empezar.';
   static const reportSharePdf = 'Compartir PDF';
+  static const downloadPdf = 'Descargar PDF';
+  static const pdfSaved = 'PDF guardado';
+  static const pdfSaveFailed = 'No se pudo guardar el PDF';
   static const reportPreparingPdf = 'Preparando PDF...';
   static const reportShareFailed =
       'No se pudo compartir el PDF. Pulsa Compartir PDF para reintentar.';

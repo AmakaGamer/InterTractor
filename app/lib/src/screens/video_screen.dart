@@ -437,6 +437,20 @@ class _VideoScreenState extends State<VideoScreen> {
                           ),
                         ),
                       ),
+                    if (!_recording)
+                      Padding(
+                        padding: const EdgeInsets.only(top: RodiSpace.s),
+                        child: TextButton.icon(
+                          key: const Key('skip-video'),
+                          onPressed: _busy ? null : widget.onFinished,
+                          icon: const Icon(Icons.skip_next_rounded),
+                          label: const Text(Strings.skipVideo),
+                          style: TextButton.styleFrom(
+                            foregroundColor: RodiColors.white,
+                            minimumSize: const Size(48, 48),
+                          ),
+                        ),
+                      ),
                     if (!_recording && widget.onBack != null)
                       Padding(
                         padding: const EdgeInsets.only(top: RodiSpace.s),
