@@ -28,6 +28,11 @@ class Settings(BaseSettings):
     l5_verify_mode: Literal["veto", "promote_only"] = "promote_only"  # E2: tune F1 0.08 -> 0.42
     # E3b: one extra comparative call per video for lamps/mirrors/wheels (plan A-l5-e3); off until the tune decision
     l5_condition_check: bool = False
+    # E5 per-stage models: blank/unset = the stage uses vlm_model (cache keys of existing runs stay valid)
+    l5_detect_model: str | None = None
+    l5_condition_model: str | None = None
+    # E5-D2: what the condition call is shown; "tiles" is consumed by the tiles step (not before S4)
+    l5_condition_images: Literal["frames", "tiles"] = "frames"
     # L2 read strategy (rodi.tyre.sidewall.STRATEGIES; names duplicated here to avoid an import cycle, a test keeps
     # them in sync). Chosen on our dev photos (docs/experiments/l2.md): overview_tiles (D-024) plus a re-read of
     # the photo turned so its text is upright when the first read says it is turned (D-028).
@@ -44,7 +49,14 @@ class Settings(BaseSettings):
     gemini_api_key: SecretStr | None = Field(default=None, validation_alias="GEMINI_API_KEY")
     openai_api_key: SecretStr | None = Field(default=None, validation_alias="OPENAI_API_KEY")
 
-    @field_validator("vlm_model", "vlm_fallback_provider", "vlm_fallback_model", mode="before")
+    @field_validator(
+        "vlm_model",
+        "vlm_fallback_provider",
+        "vlm_fallback_model",
+        "l5_detect_model",
+        "l5_condition_model",
+        mode="before",
+    )
     @classmethod
     def _blank_is_unset(cls, value: object) -> object:
         """An empty ``RODI_VLM_FALLBACK_PROVIDER=`` means "no fallback" (not env_ignore_empty: that would let

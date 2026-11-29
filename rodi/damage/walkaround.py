@@ -215,6 +215,8 @@ class _Context:
     budget: _Budget
     frames: tuple[SelectedFrame, ...]
     workers: int
+    detect_client: VisionLLM | None = None  # per-stage override (E5); None = ``client``
+    condition_client: VisionLLM | None = None
 
 
 @dataclass(frozen=True)
@@ -253,14 +255,19 @@ def plan_batches(n_frames: int) -> BatchPlan:
 
 
 def _ask(
-    ctx: _Context, *, prompt: str, images: Sequence[ImageInput], schema: type[M], version: str
+    ctx: _Context,
+    *,
+    prompt: str,
+    images: Sequence[ImageInput],
+    schema: type[M],
+    version: str,
+    client: VisionLLM | None = None,
 ) -> _Reply[M]:
     """One counted model call; every provider failure becomes a typed reply (never raises, except the budget)."""
     ctx.budget.take()
+    llm = client if client is not None else ctx.client
     try:
-        value = ctx.client.generate_structured(
-            prompt=prompt, images=images, schema=schema, prompt_version=version
-        )
+        value = llm.generate_structured(prompt=prompt, images=images, schema=schema, prompt_version=version)
     except ProviderRefusalError as exc:
         logger.warning("%s call refused: %s", schema.__name__, describe_error("model", exc))
         return _Reply(None, _Fail.REFUSED)
@@ -270,7 +277,7 @@ def _ask(
     except ExternalServiceError as exc:
         logger.warning("%s call failed: %s", schema.__name__, describe_error("model", exc))
         return _Reply(None, _Fail.SERVICE)
-    return _Reply(value, None, ctx.client.model_id)  # read after the call: fallback may change the model
+    return _Reply(value, None, llm.model_id)  # read after the call: fallback may change the model
 
 
 def _map_ordered(
@@ -423,6 +430,7 @@ def _run_detect(ctx: _Context, plan: BatchPlan, survey: SurveyRead | None) -> _D
             images=[ImageInput(ctx.frames[i].jpeg) for i in batch],
             schema=DetectBatchRead,
             version=version,
+            client=ctx.detect_client,
         )
 
     det = _Detection(batches_total=len(plan.batches))
@@ -699,6 +707,7 @@ def _run_condition(
         images=[ImageInput(ctx.frames[i.frame_no].jpeg) for i in images],
         schema=ConditionRead,
         version=CONDITION_PROMPT_VERSION,
+        client=ctx.condition_client,
     )
     read = reply.value
     if not isinstance(read, ConditionRead):
@@ -942,6 +951,29 @@ def default_client() -> VisionLLM:
     return get_llm_client()
 
 
+_STAGE_CLIENTS: dict[tuple[str, str], VisionLLM] = {}
+
+
+def _client_for_model(model_id: str) -> VisionLLM:
+    """One cached client per (provider, model id): same provider/fallback settings, ``vlm_model`` replaced."""
+    settings = get_settings()
+    key = (settings.vlm_provider, model_id)
+    if key not in _STAGE_CLIENTS:
+        _STAGE_CLIENTS[key] = get_llm_client(settings.model_copy(update={"vlm_model": model_id}))
+    return _STAGE_CLIENTS[key]
+
+
+def _stage_clients(injected: bool) -> tuple[VisionLLM | None, VisionLLM | None]:
+    """(detect, condition) clients for the configured per-stage models; ``None`` = use the default client.
+    An injected client (tests) serves every stage, so overrides are ignored then. Raises like ``get_llm_client``."""
+    if injected:
+        return None, None
+    settings = get_settings()
+    detect = _client_for_model(settings.l5_detect_model) if settings.l5_detect_model else None
+    condition = _client_for_model(settings.l5_condition_model) if settings.l5_condition_model else None
+    return detect, condition
+
+
 def _short(exc: BaseException) -> str:
     if isinstance(exc, RodiError):
         return f"{type(exc).__name__}: {str(exc)[:MAX_REASON_CHARS]}"
@@ -989,13 +1021,19 @@ def _detect_failure_result(
 
 
 def _analyse(
-    video: Path, req: _Request, selection: FrameSelection, llm: VisionLLM, workers: int
+    video: Path,
+    req: _Request,
+    selection: FrameSelection,
+    llm: VisionLLM,
+    workers: int,
+    stage_clients: tuple[VisionLLM | None, VisionLLM | None] = (None, None),
 ) -> WalkaroundResult:
     settings = get_settings()
     frames = selection.frames
     # the condition call only exists with the flag, so without it the cap stays at the 27 of D-016
     call_cap = MAX_CALLS_PER_VIDEO if settings.l5_condition_check else MAX_CALLS_PER_VIDEO - CONDITION_CALLS
-    ctx = _Context(llm, _Budget(call_cap), frames, workers)
+    detect_llm, condition_llm = stage_clients
+    ctx = _Context(llm, _Budget(call_cap), frames, workers, detect_llm, condition_llm)
     survey_reply, _ = _run_survey(ctx)
     survey = survey_reply.value
     plan = plan_batches(len(frames))
@@ -1084,6 +1122,12 @@ def _analyse(
             "verify_rejections_kept": ver.demoted,
             "frames_analysed": len(reads),
             "skipped_frames": plan.skipped_frames,
+            **({"detect_model": detect_llm.model_id} if detect_llm is not None else {}),
+            **(
+                {"condition_model": condition_llm.model_id}
+                if condition_llm is not None and settings.l5_condition_check
+                else {}
+            ),
             **(
                 {
                     "condition_calls": int(cond.ran),
@@ -1169,6 +1213,7 @@ def analyse_video(
             )
         try:
             llm = client if client is not None else default_client()
+            stage_clients = _stage_clients(injected=client is not None)
         except Exception as exc:  # provider config/key problems vary by SDK; typed result below
             logger.warning("vision client unavailable: %s", _short(exc))
             meta = _meta(started, sha256=sha256, answered=[], primary_model=None, extra={"llm_calls": 0})
@@ -1177,7 +1222,7 @@ def analyse_video(
                 Status.ERROR, f"vision model not available ({_short(exc)})", [flag], meta,
                 element_id=element_id, kind=kind,
             )  # fmt: skip
-        return _analyse(path, req, selection, llm, workers)
+        return _analyse(path, req, selection, llm, workers, stage_clients)
     except Exception as exc:
         logger.exception("analyse_walkaround failed for %s", element_id)
         meta = _meta(started, sha256=sha256, answered=[], primary_model=None, extra={})
