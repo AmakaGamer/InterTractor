@@ -423,3 +423,34 @@ def test_close_call_between_photos_still_gives_no_size() -> None:
     res = result([a], [b], names=["a.jpg", "b.jpg"])
     assert res.spec is None or res.spec.width_mm is None
     assert FlagCode.READS_DISAGREE in codes(res)
+
+
+def test_photo_without_load_and_speed_does_not_vote_against_one_that_shows_them() -> None:
+    bare = dec(size=region("205/55 R16", confidence=0.9), dot=None)
+    full = dec(size=region(SIZE, confidence=0.9), dot=None)
+    res = result([bare], [full], names=["a.jpg", "b.jpg"])
+    assert res.spec is not None and res.spec.normalized == "205/55 R16 91V"
+    assert FlagCode.READS_DISAGREE not in codes(res)
+
+
+def test_service_conflict_drops_only_load_and_speed() -> None:
+    a = dec(size=region("195/55 R16 87V", confidence=0.8), dot=None)
+    b = dec(size=region("195/55 R16 87T", confidence=0.8), dot=None)
+    res = result([a], [b], names=["a.jpg", "b.jpg"])
+    assert res.spec is not None and (res.spec.width_mm, res.spec.aspect_ratio, res.spec.rim_in) == (
+        195,
+        55,
+        16.0,
+    )
+    assert res.spec.load_index is None and res.spec.speed_symbol is None and res.spec.speed_kmh is None
+    assert "load_index" not in res.field_confidence and "speed_symbol" not in res.field_confidence
+    assert FlagCode.READS_DISAGREE in codes(res) and res.status is not Status.OK
+
+
+def test_core_size_outvotes_a_weak_photo_and_keeps_the_agreeing_load_index() -> None:
+    good = dec(size=region(SIZE, confidence=0.9), dot=None)
+    far = dec(size=region("205/65 R16 91V", Legibility.PARTIAL, 0.3), dot=None)
+    bare = dec(size=region("205/55 R16", confidence=0.9), dot=None)
+    res = result([good], [far], [bare], names=["a.jpg", "far.jpg", "c.jpg"])
+    assert res.spec is not None and res.spec.normalized == "205/55 R16 91V"
+    assert FlagCode.READS_DISAGREE in codes(res)
