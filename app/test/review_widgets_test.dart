@@ -96,6 +96,8 @@ void main() {
       ),
     );
     await t.tap(find.byKey(const Key('editTyreCode')));
+    // The sidewall breakdown makes the card taller than the test screen.
+    await t.ensureVisible(find.byKey(const Key('editDepths')));
     await t.tap(find.byKey(const Key('editDepths')));
     expect([code, depths], [1, 1]);
   });
