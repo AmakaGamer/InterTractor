@@ -128,6 +128,16 @@ def test_adjacent_panel_and_related_type_still_match_with_lower_confidence() -> 
     assert near_diff.matched[0].confidence < exact_conf
 
 
+def test_adjacent_panel_with_only_a_related_type_is_reported_as_new() -> None:
+    # neighbour part x related family (0.70 x 0.60 = 0.42) is below the 0.45 threshold (D-037): a new chip next to an
+    # old scratch on the neighbouring panel must not be absorbed by it.
+    before = [_item("d1", CarPart.FRONT_BUMPER, Side.RIGHT, DamageType.SCRATCH)]
+    after = [_item("d1", CarPart.FRONT_WING, Side.RIGHT, DamageType.CHIP)]
+    assert damage_similarity(before[0], after[0]) < MIN_MATCH_SIMILARITY
+    diff = compare_walkarounds(_result("car_in", before), _out(after))
+    assert diff.new_damage_ids == ["d1"]
+
+
 def test_each_damage_is_matched_at_most_once_and_best_pair_wins() -> None:
     before = [_item("d1", CarPart.REAR_DOOR, Side.LEFT, DamageType.DENT)]
     after = [

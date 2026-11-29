@@ -46,7 +46,7 @@ from rodi.damage.zones import (
 METHOD: Final = "walkaround_diff_v1"
 
 # All weights below are guesses (no check-in/check-out pairs in the RODI dataset); revisit with real pairs.
-MIN_MATCH_SIMILARITY: Final = 0.40  # below this two damages are treated as different
+MIN_MATCH_SIMILARITY: Final = 0.45  # below: different damages. 0.40 -> 0.45 (D-037): a neighbour-part + related-type pair (0.42) no longer absorbs a new damage
 NEIGHBOUR_PART_FACTOR: Final = 0.70  # damage put on an adjacent panel by the detector (plan s.4 match rule)
 UNCERTAIN_SIDE_FACTOR: Final = 0.85  # one side unknown, or BOTH vs left/right
 RELATED_FAMILY_FACTOR: Final = 0.60  # e.g. scratch vs chip: the model often confuses small surface damage
