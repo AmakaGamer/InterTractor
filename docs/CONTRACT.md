@@ -129,7 +129,12 @@ matched case-insensitively without extension; blank-cell rules in `tests/fixture
 | GET | `/inspections/{id}/report?lang=es\|ca` | L4 customer report → HTML (A4 print CSS, CSP, `no-store`); `lang` default `es`, other → 422 `unsupported_language`; render failure → 500 `report_failed` |
 | GET | `/inspections/{id}/report.pdf?lang=es\|ca` | → one-page A4 PDF, `attachment; filename="informe-<first 8 chars of id>.pdf"` (no plate) |
 | GET | `/inspections/{id}/report.json?lang=es\|ca` | → `ReportView` (already localised text; recommendations computed on the fly, not stored) |
-| later | `/inspections/{id}/report.pdf` · `/intake.pdf` · `/artifacts/{ref}` | not in M0 |
+| GET | `/inspections/{id}/intake.json` | L5 intake sheet → `IntakeView` (Spanish text; never contains the signature image; includes `sheet_fingerprint`, `discarded_count` and, while the signature is valid, the customer name/observations: LAN-only demo, no authentication); no walkaround → 409 `no_walkaround`, failed → 409 `walkaround_unusable` |
+| GET | `/inspections/{id}/intake.pdf` | → multi-page A4 PDF, `attachment; filename="hoja-recepcion-<first 8 chars of id>.pdf"`; signature embedded only while valid (sheet unchanged since signing); render failure → 500 `report_failed` |
+| PUT | `/inspections/{id}/conformity` | multipart `signature` (PNG ≤ 256 KB) + `accepted`, `sheet_fingerprint` (required: the `IntakeView.sheet_fingerprint` the customer saw; mismatch → 409 `sheet_changed`, nothing stored), `accepted_pending?`, `customer_name?`, `receptionist_name?`, `observations?` → `ConformityState` (ticks + names + signature stored atomically) |
+| GET | `/inspections/{id}/conformity` | → `ConformityState` (never the PNG; it does include the names and observations, LAN-only demo without authentication; `valid=false` when the sheet changed after signing) |
+| DELETE | `/inspections/{id}/conformity` | → `ConformityState` (idempotent clear) |
+| GET | `/inspections/{id}/artifacts/{ref}` | → evidence JPEG, only refs referenced by this inspection's walkaround; any failure is the same 404 |
 Errors: `ApiError{code, message, element_id}`. Element ids for API calls: `<inspection_id>_<position>`.
 
 ## 6. Changing the contract

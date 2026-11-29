@@ -88,14 +88,14 @@ Rule of thumb from RODI: *one level done well beats five half-done* — if a lev
 - [ ] M4: README L3 section + numbers for slides
 
 ## Workstream C — App & reports
-**Status:** M2 L4 customer report done (D-023): backend PDF/HTML/JSON es+ca, app report screen + WhatsApp share verified on the real phone; next M2 L5 intake sheet (reuses `rodi/report/layout.py` car diagram), then M3 with strong UI/UX polish · **Blockers:** none (0.5 mm manual tread uncertainty + tread photo order to agree with B)
+**Status:** M2 done: L4 report (D-023) + L5 intake sheet with on-phone signature (D-027); L5 sheet verified with A's real engine on elisenda (engine side-swap + smeared crops reported to A); next M3 (UI/UX polish priority) · **Blockers:** none (0.5 mm manual tread uncertainty + tread photo order to agree with B)
 - [x] M0: FastAPI stub — `rodi/api/` (`uvicorn rodi.api:app --host 0.0.0.0 --port 8000`), typed errors, `/health`, tests in `tests/api/`
 - [x] M0: Flutter Android project `app/` with connection screen calling `/health` (D-008); `flutter test` green
 - [x] M0: verify from the real phone over the venue Wi-Fi (connect, server down, wrong address: all OK)
 - [x] M0: level endpoints on mocks: inspections, uploads → jobs, manual edits, `/tyre-codes`, damage review (D-011)
 - [x] M1: Flutter flow: vehicle → 4 tyres (sidewall + tread) → 360° video → background upload → review + manual edits (D-019); real-phone timed run pending
 - [x] M2: L4 customer report (per-tyre depth + traffic light, axle recommendation, tyre size/age), es+ca, PDF shared from the app (D-023)
-- [ ] M2: L5 intake sheet: 360° video capture/upload, top-down car with numbered pins, confirm/reject per item, PDF like RODI's
+- [x] M2: L5 intake sheet: top-down car with numbered pins, confirm/reject per item, multi-page PDF like RODI's, on-phone conformity signature (D-027)
 - [ ] M3: **UI/UX polish is the priority** (visual design: theme, typography, spacing, icons, motion, loading/empty/error states; verified on the phone with screenshots) + guided capture hints + timing test (<3 min)
 - [ ] M4: backup demo video/screenshots, slides, rehearsals
 

@@ -300,3 +300,33 @@ Template:
 - **Alternatives:** independent vote per field (could mix width from one photo and rim from another into a size nobody read); D-025 whole-key vote.
 - **Impact:** **C:** multi-photo tyres return a size far more often; still `low_confidence`/"por verificar" when photos disagreed.
 
+## D-027 · L5 intake sheet: multi-page PDF, on-phone conformity signature bound to the shown sheet
+- **When / who:** Sun, M2 · C
+- **Status:** active
+- **Decision:** `rodi/report/intake_*` renders RODI-style multi-page A4 (Spanish only): page 1 header grid + summary
+  + top-down car with numbered pins (solid = Confirmado, ring = Pendiente de verificar; from `DamageItem.diagram`,
+  else zone point) + table + "Sin daños apreciables en" / "No se ha podido revisar" / discarded lines + hero frame;
+  detail pages (~3 damages each: overview frame with red numbered ring at the bbox + zoomed crop, description,
+  reliability in words); last page conformity (ticks, observations, customer signature, reception). Rejected items
+  are omitted (numbers stay stable, discarded count shown); accepted → Confirmado; unreviewed keeps the engine status;
+  a failed/absent walk-around → 409, never "sin desperfectos"; zero rows with unseen zones → "en las zonas
+  revisadas". Customer signs on the phone (`CustomPainter`, no package): `PUT /inspections/{id}/conformity`
+  (multipart PNG + ticks + optional names + `sheet_fingerprint` of the sheet shown; 409 `sheet_changed` on mismatch).
+  The fingerprint covers every shown row (incl. description, severity, evidence, review note), clean/unseen zones,
+  walk-around status and video identity; a later change makes the signature stale ("Pendiente de firma") and a new
+  walk-around job result clears it. Signature PNG validated (magic, ≤256 KB, dimension caps, ink 40 px-30 %),
+  re-encoded without metadata, stored base64 in the C-owned store envelope (not in `Inspection`), never logged or
+  returned. Evidence served by `GET /inspections/{id}/artifacts/{ref}` (allowlist of that walk-around's refs, `l5/`
+  prefix, JPEG only, path confined to `artifacts_dir` → A's `output_dir`; every failure the same 404). Routes:
+  `intake.json`, `intake.pdf` (`hoja-recepcion-<id8>.pdf`). App: "Hoja de recepción y firma" card on the L4 report +
+  review shortcut → intake screen → signature → share. LAN-only demo, no auth: names/observations are returned by
+  the conformity and intake endpoints.
+- **Why:** matches RODI's reference sheet that the jury knows; a signature is only meaningful for the exact list
+  the customer saw; evidence images must never let the API read arbitrary files.
+- **Alternatives:** paper signature boxes (no demo moment); compact 2-page sheet (crops too small); showing rejected
+  items struck through (clutter); signature `PUT` without fingerprint (could sign a list the customer never saw).
+- **Impact:** A: the sheet shows the engine's zones/sides and crops as-is. Verified on RODI's elisenda video
+  (2026-11-29): left/right sides look swapped versus the ground truth (rear-right impact reported as left, right
+  side listed as clean) and some crops are smeared by edge padding. Mock walk-arounds have no `l5/` images, so mock
+  demos show "Imagen no disponible".
+
