@@ -7,12 +7,13 @@ import '../api/rodi_api.dart';
 import '../l10n/strings.dart';
 import '../models/models.dart';
 import '../report/sharer.dart';
+import '../theme/rodi_theme.dart';
 import 'signature_screen.dart';
 
 /// Colour per row status (never the only signal: icon and word always accompany it).
 Color intakeStatusColor(IntakeRowStatus s) => switch (s) {
-  IntakeRowStatus.confirmed => const Color(0xFFB71C1C),
-  _ => const Color(0xFF8D6E00),
+  IntakeRowStatus.confirmed => RodiColors.illegal,
+  _ => RodiColors.change,
 };
 
 IconData intakeStatusIcon(IntakeRowStatus s) => switch (s) {
@@ -240,16 +241,20 @@ class _IntakeScreenState extends State<IntakeScreen> {
 
   Widget _body() {
     if (_loading) {
-      return const Center(
-        key: Key('intakeLoading'),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            CircularProgressIndicator(),
-            SizedBox(height: 12),
-            Text(Strings.intakeLoading),
-          ],
-        ),
+      return ListView(
+        key: const Key('intakeLoading'),
+        physics: const NeverScrollableScrollPhysics(),
+        padding: const EdgeInsets.symmetric(horizontal: RodiSpace.xl),
+        children: [
+          const LinearProgressIndicator(),
+          const SizedBox(height: RodiSpace.l),
+          Text(
+            Strings.intakeLoading,
+            style: Theme.of(context).textTheme.bodyMedium,
+          ),
+          const SizedBox(height: RodiSpace.l),
+          for (var i = 0; i < 3; i++) const _PlaceholderRow(),
+        ],
       );
     }
     final view = _view;
@@ -257,21 +262,21 @@ class _IntakeScreenState extends State<IntakeScreen> {
       return Center(
         key: const Key('intakeError'),
         child: Padding(
-          padding: const EdgeInsets.all(24),
+          padding: const EdgeInsets.all(RodiSpace.xl),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              const Icon(Icons.info_outline, size: 40),
-              const SizedBox(height: 12),
+              const Icon(Icons.info_outline, size: 40, color: RodiColors.steel),
+              const SizedBox(height: RodiSpace.m),
               Text(
                 _error ?? Strings.errBadResponse,
                 textAlign: TextAlign.center,
               ),
-              const SizedBox(height: 16),
+              const SizedBox(height: RodiSpace.l),
               FilledButton(
                 key: const Key('intakeRetry'),
                 onPressed: _load,
-                style: FilledButton.styleFrom(minimumSize: const Size(160, 52)),
+                style: FilledButton.styleFrom(minimumSize: const Size(160, 56)),
                 child: const Text(Strings.retry),
               ),
             ],
@@ -296,29 +301,35 @@ class _IntakeScreenState extends State<IntakeScreen> {
     final signed = view.conformity.state == SignatureState.signed;
     return ListView(
       key: const Key('intakePreview'),
-      padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
+      padding: const EdgeInsets.symmetric(horizontal: RodiSpace.xl),
       children: [
-        Text(view.workshopName, style: theme.textTheme.titleMedium),
+        Text(view.workshopName, style: theme.textTheme.labelSmall),
+        const SizedBox(height: RodiSpace.xs),
         Text(view.title, style: theme.textTheme.headlineSmall),
-        const SizedBox(height: 4),
+        const SizedBox(height: RodiSpace.xs),
         Text(
           [
             if (view.plate != null && view.plate!.isNotEmpty) view.plate!,
             view.dateText,
           ].join('  ·  '),
+          style: theme.textTheme.bodySmall,
         ),
-        const SizedBox(height: 12),
+        const SizedBox(height: RodiSpace.l),
         if (view.isMock && view.mockBanner != null)
           Container(
             key: const Key('intakeMockBanner'),
-            margin: const EdgeInsets.only(bottom: 12),
-            padding: const EdgeInsets.all(10),
-            color: theme.colorScheme.errorContainer,
-            child: Text(view.mockBanner!),
+            margin: const EdgeInsets.only(bottom: RodiSpace.l),
+            padding: const EdgeInsets.all(RodiSpace.m),
+            decoration: BoxDecoration(
+              color: RodiColors.yellowSoft,
+              border: Border.all(color: RodiColors.ink, width: 1.5),
+              borderRadius: BorderRadius.circular(RodiRadius.m),
+            ),
+            child: Text(view.mockBanner!, style: theme.textTheme.titleSmall),
           ),
         Card(
           child: Padding(
-            padding: const EdgeInsets.all(12),
+            padding: const EdgeInsets.all(RodiSpace.l),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -332,10 +343,10 @@ class _IntakeScreenState extends State<IntakeScreen> {
                   key: const Key('intakeCounts'),
                   style: theme.textTheme.titleMedium,
                 ),
-                const SizedBox(height: 4),
+                const SizedBox(height: RodiSpace.xs),
                 Text(view.summary),
                 if (view.inconclusiveNote != null) ...[
-                  const SizedBox(height: 4),
+                  const SizedBox(height: RodiSpace.xs),
                   Text(view.inconclusiveNote!),
                 ],
               ],
@@ -346,7 +357,7 @@ class _IntakeScreenState extends State<IntakeScreen> {
             view.inconclusiveNote == null &&
             view.unseenLine == null)
           const Padding(
-            padding: EdgeInsets.symmetric(vertical: 8),
+            padding: EdgeInsets.symmetric(vertical: RodiSpace.m),
             child: Text(Strings.intakeNoDamages, key: Key('intakeNoDamages')),
           ),
         for (final row in view.rows)
@@ -364,13 +375,13 @@ class _IntakeScreenState extends State<IntakeScreen> {
         ])
           if (line != null)
             Padding(
-              padding: const EdgeInsets.only(top: 6),
+              padding: const EdgeInsets.only(top: RodiSpace.s),
               child: Text(line, style: theme.textTheme.bodyMedium),
             ),
-        const SizedBox(height: 16),
+        const SizedBox(height: RodiSpace.xl),
         _conformityStatus(view.conformity),
         if (!signed) ...[
-          const SizedBox(height: 8),
+          const SizedBox(height: RodiSpace.s),
           CheckboxListTile(
             key: const Key('tickAccepted'),
             contentPadding: EdgeInsets.zero,
@@ -388,7 +399,7 @@ class _IntakeScreenState extends State<IntakeScreen> {
               onChanged: (v) => setState(() => _acceptedPending = v ?? false),
               title: const Text(Strings.intakeTick2),
             ),
-          const SizedBox(height: 8),
+          const SizedBox(height: RodiSpace.m),
           _field(
             const Key('fieldCustomer'),
             _customer,
@@ -409,8 +420,9 @@ class _IntakeScreenState extends State<IntakeScreen> {
             lines: 3,
           ),
         ],
-        const SizedBox(height: 8),
+        const SizedBox(height: RodiSpace.l),
         Text(view.footer, style: theme.textTheme.bodySmall),
+        const SizedBox(height: RodiSpace.l),
       ],
     );
   }
@@ -422,16 +434,13 @@ class _IntakeScreenState extends State<IntakeScreen> {
     int maxChars, {
     int lines = 1,
   }) => Padding(
-    padding: const EdgeInsets.only(bottom: 8),
+    padding: const EdgeInsets.only(bottom: RodiSpace.m),
     child: TextField(
       key: key,
       controller: controller,
       maxLength: maxChars,
       maxLines: lines,
-      decoration: InputDecoration(
-        labelText: label,
-        border: const OutlineInputBorder(),
-      ),
+      decoration: InputDecoration(labelText: label),
     ),
   );
 
@@ -440,34 +449,44 @@ class _IntakeScreenState extends State<IntakeScreen> {
       SignatureState.signed => (
         Icons.verified,
         Strings.intakeSigned(c.signedAtText),
-        const Color(0xFF2E7D32),
+        RodiColors.ok,
       ),
       SignatureState.stale => (
         Icons.warning_amber_rounded,
         Strings.intakeStale,
-        const Color(0xFFC25400),
+        RodiColors.change,
       ),
-      _ => (Icons.edit_note, Strings.intakeUnsigned, const Color(0xFF616161)),
+      _ => (Icons.edit_note, Strings.intakeUnsigned, RodiColors.unknown),
     };
-    return Row(
+    return Container(
       key: const Key('conformityStatus'),
-      children: [
-        Icon(icon, color: color),
-        const SizedBox(width: 8),
-        Expanded(
-          child: Text(
-            text,
-            style: TextStyle(color: color, fontWeight: FontWeight.w600),
+      padding: const EdgeInsets.all(RodiSpace.m),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.08),
+        border: Border.all(color: color),
+        borderRadius: BorderRadius.circular(RodiRadius.m),
+      ),
+      child: Row(
+        children: [
+          Icon(icon, color: color),
+          const SizedBox(width: RodiSpace.s),
+          Expanded(
+            child: Text(text, style: Theme.of(context).textTheme.titleSmall),
           ),
-        ),
-      ],
+        ],
+      ),
     );
   }
 
   Widget _actions(IntakeView view) {
     final signed = view.conformity.state == SignatureState.signed;
     return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
+      padding: const EdgeInsets.fromLTRB(
+        RodiSpace.xl,
+        RodiSpace.s,
+        RodiSpace.xl,
+        RodiSpace.l,
+      ),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
@@ -485,23 +504,17 @@ class _IntakeScreenState extends State<IntakeScreen> {
               label: Text(
                 _sharing ? Strings.intakePreparingPdf : Strings.intakeSharePdf,
               ),
-              style: FilledButton.styleFrom(
-                minimumSize: const Size.fromHeight(56),
-              ),
             ),
-            const SizedBox(height: 8),
+            const SizedBox(height: RodiSpace.s),
             OutlinedButton(
               key: const Key('backToReport'),
               onPressed: widget.onBackToReport,
-              style: OutlinedButton.styleFrom(
-                minimumSize: const Size.fromHeight(52),
-              ),
               child: const Text(Strings.intakeBackToReport),
             ),
           ] else ...[
             if (!_canSign)
               const Padding(
-                padding: EdgeInsets.only(bottom: 6),
+                padding: EdgeInsets.only(bottom: RodiSpace.s),
                 child: Text(Strings.intakeTickRequired, key: Key('tickHint')),
               ),
             FilledButton.icon(
@@ -509,9 +522,6 @@ class _IntakeScreenState extends State<IntakeScreen> {
               onPressed: _canSign ? _sign : null,
               icon: const Icon(Icons.draw),
               label: const Text(Strings.intakeSign),
-              style: FilledButton.styleFrom(
-                minimumSize: const Size.fromHeight(56),
-              ),
             ),
           ],
         ],
@@ -543,8 +553,9 @@ class _RowCard extends StatelessWidget {
               ? Strings.intakeConfirmed
               : Strings.intakePending);
     return Card(
+      margin: const EdgeInsets.only(bottom: RodiSpace.m),
       child: Padding(
-        padding: const EdgeInsets.all(12),
+        padding: const EdgeInsets.all(RodiSpace.m),
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -560,33 +571,35 @@ class _RowCard extends StatelessWidget {
                     child: Text(
                       '${row.number}',
                       key: Key('pin-${row.number}'),
-                      style: const TextStyle(
-                        color: Colors.white,
-                        fontSize: 12,
-                        fontWeight: FontWeight.bold,
+                      style: theme.textTheme.labelMedium?.copyWith(
+                        color: row.status == IntakeRowStatus.confirmed
+                            ? RodiColors.white
+                            : RodiColors.ink,
+                        letterSpacing: 0,
                       ),
                     ),
                   ),
                 ),
               ],
             ),
-            const SizedBox(width: 12),
+            const SizedBox(width: RodiSpace.m),
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(row.zoneText, style: theme.textTheme.titleSmall),
-                  Text(row.damageText),
-                  const SizedBox(height: 6),
+                  Text(row.damageText, style: theme.textTheme.bodyMedium),
+                  const SizedBox(height: RodiSpace.s),
                   Container(
                     key: Key('badge-${row.number}'),
                     padding: const EdgeInsets.symmetric(
-                      horizontal: 8,
-                      vertical: 4,
+                      horizontal: RodiSpace.s,
+                      vertical: RodiSpace.xs,
                     ),
                     decoration: BoxDecoration(
+                      color: color.withValues(alpha: 0.12),
                       border: Border.all(color: color, width: 1.5),
-                      borderRadius: BorderRadius.circular(16),
+                      borderRadius: BorderRadius.circular(RodiRadius.s),
                     ),
                     child: Row(
                       mainAxisSize: MainAxisSize.min,
@@ -596,14 +609,11 @@ class _RowCard extends StatelessWidget {
                           size: 16,
                           color: color,
                         ),
-                        const SizedBox(width: 4),
+                        const SizedBox(width: RodiSpace.xs),
                         Flexible(
                           child: Text(
                             statusText,
-                            style: TextStyle(
-                              color: color,
-                              fontWeight: FontWeight.w600,
-                            ),
+                            style: theme.textTheme.titleSmall,
                           ),
                         ),
                       ],
@@ -611,7 +621,7 @@ class _RowCard extends StatelessWidget {
                   ),
                   if (row.pendingExplain != null)
                     Padding(
-                      padding: const EdgeInsets.only(top: 4),
+                      padding: const EdgeInsets.only(top: RodiSpace.xs),
                       child: Text(
                         row.pendingExplain!,
                         style: theme.textTheme.bodySmall,
@@ -665,13 +675,16 @@ class _ThumbState extends State<_Thumb> {
     key: const Key('thumbPlaceholder'),
     width: 84,
     height: 84,
-    color: Colors.grey.shade300,
-    padding: const EdgeInsets.all(4),
+    decoration: BoxDecoration(
+      color: RodiColors.mist,
+      borderRadius: BorderRadius.circular(RodiRadius.s),
+    ),
+    padding: const EdgeInsets.all(RodiSpace.xs),
     alignment: Alignment.center,
-    child: const Text(
+    child: Text(
       Strings.intakeImageMissing,
       textAlign: TextAlign.center,
-      style: TextStyle(fontSize: 11),
+      style: Theme.of(context).textTheme.labelSmall,
     ),
   );
 
@@ -688,7 +701,7 @@ class _ThumbState extends State<_Thumb> {
         final bytes = snap.data;
         if (bytes == null || bytes.isEmpty) return _placeholder();
         return ClipRRect(
-          borderRadius: BorderRadius.circular(6),
+          borderRadius: BorderRadius.circular(RodiRadius.s),
           child: Image.memory(
             bytes,
             key: const Key('thumbImage'),
@@ -701,4 +714,50 @@ class _ThumbState extends State<_Thumb> {
       },
     );
   }
+}
+
+/// Calm stand-in for a damage row while the sheet loads (static: no endless animation).
+class _PlaceholderRow extends StatelessWidget {
+  const _PlaceholderRow();
+
+  @override
+  Widget build(BuildContext context) => Card(
+    margin: const EdgeInsets.only(bottom: RodiSpace.m),
+    child: Padding(
+      padding: const EdgeInsets.all(RodiSpace.m),
+      child: Row(
+        children: [
+          Container(
+            width: 84,
+            height: 84,
+            decoration: BoxDecoration(
+              color: RodiColors.mist,
+              borderRadius: BorderRadius.circular(RodiRadius.s),
+            ),
+          ),
+          const SizedBox(width: RodiSpace.m),
+          Expanded(
+            child: Column(
+              children: [
+                for (final f in const [0.7, 0.9, 0.4]) ...[
+                  FractionallySizedBox(
+                    widthFactor: f,
+                    alignment: Alignment.centerLeft,
+                    child: Container(
+                      height: 12,
+                      decoration: BoxDecoration(
+                        color: RodiColors.mist,
+                        borderRadius: BorderRadius.circular(RodiRadius.s / 2),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: RodiSpace.m),
+                ],
+              ],
+            ),
+          ),
+        ],
+      ),
+    ),
+  );
 }

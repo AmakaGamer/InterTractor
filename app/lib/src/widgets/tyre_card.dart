@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../l10n/strings.dart';
 import '../models/models.dart';
+import '../theme/rodi_theme.dart';
 import 'traffic_light.dart';
 
 String positionLabel(TyrePosition p) => switch (p) {
@@ -55,11 +56,29 @@ class _Pending extends StatelessWidget {
   Widget build(BuildContext context) {
     final p = pending;
     if (p == null || p.progress == SlotProgress.processing) {
-      return const Row(
+      // Calm placeholder instead of a spinner: the row keeps its height, so the card does not jump when the
+      // result arrives.
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Icon(Icons.hourglass_top, size: 16),
-          SizedBox(width: 8),
-          Text(Strings.noResultYet),
+          Row(
+            children: [
+              const Icon(
+                Icons.hourglass_top,
+                size: 16,
+                color: RodiColors.steel,
+              ),
+              const SizedBox(width: RodiSpace.s),
+              Text(
+                Strings.noResultYet,
+                style: Theme.of(context).textTheme.bodySmall,
+              ),
+            ],
+          ),
+          const SizedBox(height: RodiSpace.s),
+          const _PlaceholderBar(widthFactor: 0.6),
+          const SizedBox(height: RodiSpace.xs + 2),
+          const _PlaceholderBar(widthFactor: 0.4),
         ],
       );
     }
@@ -72,13 +91,13 @@ class _Pending extends StatelessWidget {
             Icon(
               failed ? Icons.error : Icons.no_photography,
               size: 18,
-              color: failed ? Colors.red.shade700 : null,
+              color: failed ? RodiColors.danger : RodiColors.steel,
             ),
-            const SizedBox(width: 8),
+            const SizedBox(width: RodiSpace.s),
             Text(
               failed ? Strings.uploadFailed : Strings.noPhoto,
               key: Key('$prefix-pending-text'),
-              style: const TextStyle(fontWeight: FontWeight.w600),
+              style: Theme.of(context).textTheme.titleSmall,
             ),
           ],
         ),
@@ -108,6 +127,25 @@ class _Pending extends StatelessWidget {
   }
 }
 
+class _PlaceholderBar extends StatelessWidget {
+  const _PlaceholderBar({required this.widthFactor});
+
+  final double widthFactor;
+
+  @override
+  Widget build(BuildContext context) => FractionallySizedBox(
+    alignment: Alignment.centerLeft,
+    widthFactor: widthFactor,
+    child: Container(
+      height: 10,
+      decoration: BoxDecoration(
+        color: RodiColors.mist,
+        borderRadius: BorderRadius.circular(RodiRadius.s / 2),
+      ),
+    ),
+  );
+}
+
 /// One tyre: size/DOT and three zone depths with traffic light. Data + callbacks only (no API calls).
 class TyreCard extends StatelessWidget {
   const TyreCard({
@@ -130,7 +168,7 @@ class TyreCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Card(
     child: Padding(
-      padding: const EdgeInsets.all(12),
+      padding: const EdgeInsets.all(RodiSpace.l),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -138,13 +176,13 @@ class TyreCard extends StatelessWidget {
             positionLabel(tyre.position),
             style: Theme.of(context).textTheme.titleMedium,
           ),
-          const SizedBox(height: 8),
+          const SizedBox(height: RodiSpace.m),
           _SidewallSection(
             result: tyre.sidewall,
             onEnter: onEnterTyreCode,
             pending: sidewallPending,
           ),
-          const Divider(height: 20),
+          const Divider(height: RodiSpace.xl),
           _TreadSection(
             result: tyre.tread,
             onEnter: onEnterDepths,
@@ -172,14 +210,19 @@ class _Badges extends StatelessWidget {
     final originText = originLabel(origin);
     final labels = <String>{for (final f in flags) flagLabel(f)};
     return Wrap(
-      spacing: 6,
-      runSpacing: 4,
+      spacing: RodiSpace.s,
+      runSpacing: RodiSpace.xs,
       children: [
         if (needsVerification)
           const Chip(
             key: Key('verifyBadge'),
-            avatar: Icon(Icons.error_outline, size: 16),
+            avatar: Icon(
+              Icons.error_outline,
+              size: 16,
+              color: RodiColors.change,
+            ),
             label: Text(Strings.needsVerification),
+            side: BorderSide(color: RodiColors.change),
             visualDensity: VisualDensity.compact,
           ),
         if (originText != null)
@@ -210,11 +253,18 @@ class _Unmeasured extends StatelessWidget {
   Widget build(BuildContext context) => Column(
     crossAxisAlignment: CrossAxisAlignment.start,
     children: [
-      const Text(
-        Strings.notMeasured,
-        style: TextStyle(fontWeight: FontWeight.w600),
+      Row(
+        children: [
+          const Icon(Icons.help_outline, size: 18, color: RodiColors.unknown),
+          const SizedBox(width: RodiSpace.s),
+          Text(
+            Strings.notMeasured,
+            style: Theme.of(context).textTheme.titleSmall,
+          ),
+        ],
       ),
-      if (reason != null && reason!.isNotEmpty) Text(reason!),
+      if (reason != null && reason!.isNotEmpty)
+        Text(reason!, style: Theme.of(context).textTheme.bodySmall),
       if (onEnter != null)
         TextButton.icon(
           key: buttonKey,
@@ -266,8 +316,9 @@ class _SidewallSection extends StatelessWidget {
           key: const Key('tyreCodeText'),
           style: Theme.of(context).textTheme.titleLarge,
         ),
-        if (dotText != null) Text(dotText),
-        const SizedBox(height: 4),
+        if (dotText != null)
+          Text(dotText, style: Theme.of(context).textTheme.bodySmall),
+        const SizedBox(height: RodiSpace.xs),
         _Badges(
           needsVerification: r.needsVerification,
           origin: r.origin,
@@ -329,10 +380,10 @@ class _TreadSection extends StatelessWidget {
             TrafficLight(category: r.category),
           ],
         ),
-        const SizedBox(height: 6),
+        const SizedBox(height: RodiSpace.s),
         for (final (zone, label) in _zones)
           _ZoneRow(label: label, zone: r.zoneOf(zone)),
-        const SizedBox(height: 4),
+        const SizedBox(height: RodiSpace.xs),
         _Badges(
           needsVerification: r.needsVerification,
           origin: r.origin,
@@ -361,15 +412,17 @@ class _ZoneRow extends StatelessWidget {
     final z = zone;
     final mm = (z == null || z.status.needsManualEntry) ? null : z.depthMm;
     return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 2),
+      padding: const EdgeInsets.symmetric(vertical: RodiSpace.xs),
       child: Row(
         children: [
           Expanded(child: Text(label)),
           Text(
             mm == null ? Strings.notMeasured : formatMm(mm),
-            style: const TextStyle(fontWeight: FontWeight.w600),
+            style: Theme.of(
+              context,
+            ).textTheme.titleSmall?.copyWith(fontFeatures: tabularFigures),
           ),
-          const SizedBox(width: 8),
+          const SizedBox(width: RodiSpace.s),
           if (mm != null)
             Icon(
               categoryIcon(z!.category),

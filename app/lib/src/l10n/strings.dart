@@ -81,6 +81,16 @@ abstract final class Strings {
   static const checkConnection = 'Comprobar conexión';
   static const connected = 'Conectado';
   static const mockDataSuffix = '(datos de prueba)';
+  static const brandWordmark = 'RODI';
+  static const connectionTagline =
+      'Neumáticos y carrocería del coche, medidos y fotografiados en menos de 3 minutos.';
+  static const connectionChecking = 'Comprobando…';
+  static const connectionErrorHint =
+      'Revisa la dirección y que el servidor esté en marcha.';
+  static const vehicleSubtitle =
+      'Opcional: ayuda a identificar el coche en el informe.';
+  static const reviewCarMapLabel = 'Estado de los neumáticos';
+  static const reportSectionTyres = 'Neumáticos';
 
   // Vehicle screen (appended)
   static const inspectionStarted = 'Inspección creada';
@@ -298,4 +308,47 @@ abstract final class Strings {
 
   // Review screen shortcut
   static const reviewOpenIntake = 'Hoja de recepción';
+
+  // Guided capture (M3, D-031)
+  static const markPending = 'pendiente';
+  static const guideSidewall = 'Encuadra la medida y el DOT del flanco';
+  static const guideTread = 'Banda de lado a lado, dentro del marco';
+  static const kindTreadShort = 'Banda';
+  static const zoneInnerShort = 'INT';
+  static const zoneCentreShort = 'CENTRO';
+  static const zoneOuterShort = 'EXT';
+  static const tapWheelHint = 'Toca una rueda para cambiar';
+  static const eyebrowTyres = 'NEUMÁTICOS';
+  static const eyebrowWalkaround = 'VUELTA AL COCHE';
+  static const torchOn = 'Encender linterna';
+  static const torchOff = 'Apagar linterna';
+  static const slotFull = 'Máximo 3 fotos en este paso';
+  static const allTyresDone = 'Neumáticos listos';
+  static const allTyresDoneBody =
+      'Puedes repetir cualquier foto tocando su rueda, o seguir con el vídeo.';
+  static const walkaroundStepHint =
+      'A 1–2 m del coche, sin prisa, vuelta completa';
+  static const walkaroundRecordingHint =
+      'Sigue caminando: el anillo marca el tiempo';
+  static const qualityRetake = 'Repetir foto';
+  static const qualityKeep = 'Usar igualmente';
+
+  static String stepOf(int n, int total) => 'PASO $n DE $total';
+
+  static String tyreDone(String name) => '$name lista';
+
+  static String qualityTitle(String? reason) => switch (reason) {
+    'blurry' => 'La foto parece movida',
+    'dark' => 'Hay muy poca luz',
+    'glare' => 'Hay un reflejo fuerte',
+    _ => 'La foto no es válida',
+  };
+
+  static String qualityHint(String? reason) => switch (reason) {
+    'blurry' =>
+      'Apoya el codo y mantén el móvil quieto un momento al disparar.',
+    'dark' => 'Enciende la linterna o acerca el móvil a la luz.',
+    'glare' => 'Cambia un poco el ángulo para evitar el brillo.',
+    _ => 'Repítela para que el sistema pueda leerla.',
+  };
 }

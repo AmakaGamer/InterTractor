@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../l10n/strings.dart';
 import '../models/models.dart';
+import '../theme/rodi_theme.dart';
 
 /// Formats a depth as "4,8 mm" (one decimal, comma, as the receptionist reads it).
 String formatMm(double mm) =>
@@ -26,11 +27,11 @@ IconData categoryIcon(TreadCategory? c) => switch (c) {
 };
 
 Color categoryColor(TreadCategory? c) => switch (c) {
-  TreadCategory.ok => const Color(0xFF2E7D32),
-  TreadCategory.plan => const Color(0xFFF9A825),
-  TreadCategory.change => const Color(0xFFEF6C00),
-  TreadCategory.illegal => const Color(0xFFC62828),
-  _ => const Color(0xFF757575),
+  TreadCategory.ok => RodiColors.ok,
+  TreadCategory.plan => RodiColors.plan,
+  TreadCategory.change => RodiColors.change,
+  TreadCategory.illegal => RodiColors.illegal,
+  _ => RodiColors.unknown,
 };
 
 /// Traffic-light chip: colour + icon + word. The category comes from the backend; the app never re-derives it.
@@ -44,20 +45,26 @@ class TrafficLight extends StatelessWidget {
     final color = categoryColor(category);
     final label = categoryLabel(category);
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+      padding: const EdgeInsets.symmetric(
+        horizontal: RodiSpace.m,
+        vertical: RodiSpace.xs + 2,
+      ),
       decoration: BoxDecoration(
         color: color.withValues(alpha: 0.12),
-        border: Border.all(color: color),
-        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: color, width: 1.5),
+        borderRadius: BorderRadius.circular(RodiRadius.s),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
           Icon(categoryIcon(category), size: 18, color: color),
-          const SizedBox(width: 4),
+          const SizedBox(width: RodiSpace.xs + 2),
+          // Label in ink: the amber "plan" colour is not readable as text on white.
           Text(
             label,
-            style: TextStyle(color: color, fontWeight: FontWeight.w600),
+            style: Theme.of(
+              context,
+            ).textTheme.labelLarge?.copyWith(color: RodiColors.ink),
           ),
         ],
       ),

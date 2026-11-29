@@ -42,3 +42,12 @@ abstract interface class CaptureService {
 
   Future<void> dispose();
 }
+
+/// Optional: a camera that can keep its LED on (sidewall text in a dark garage). The UI shows the torch button
+/// only when the service implements this.
+abstract interface class TorchCapable {
+  bool get torchOn;
+
+  /// Turns the LED on/off; returns the new state (false when the device has no torch).
+  Future<bool> setTorch(bool on);
+}

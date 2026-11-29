@@ -6,6 +6,8 @@ import '../l10n/strings.dart';
 import '../models/models.dart';
 import '../state/inspection_controller.dart';
 import '../state/queue_store.dart';
+import '../theme/rodi_theme.dart';
+import '../widgets/car_tyre_map.dart';
 import '../widgets/damage_tile.dart';
 import '../widgets/manual_entry_sheets.dart';
 import '../widgets/tyre_card.dart';
@@ -17,6 +19,21 @@ const List<TyrePosition> reviewTyreOrder = [
   TyrePosition.rl,
   TyrePosition.rr,
 ];
+
+/// Mark of one photo slot on the review car map: a usable result is done, an in-flight upload is uploading,
+/// a failed upload is failed, anything else (no photo, or a result that needs manual entry) is empty.
+@visibleForTesting
+ShotMark reviewShotMark({
+  required bool usableResult,
+  required PendingSlot pending,
+}) {
+  if (usableResult) return ShotMark.done;
+  return switch (pending.progress) {
+    SlotProgress.failed => ShotMark.failed,
+    SlotProgress.processing => ShotMark.uploading,
+    SlotProgress.empty => ShotMark.empty,
+  };
+}
 
 /// Step 4 of the flow: results per tyre, damage list, manual fixes, and "Finalizar".
 /// Listens to the controller, so results appear as the queue finishes jobs.
@@ -70,6 +87,21 @@ class _ReviewScreenState extends State<ReviewScreen> {
     }
     return const PendingSlot(SlotProgress.processing);
   }
+
+  Map<TyrePosition, WheelStatus> _wheelMarks(List<TyreInspection> tyres) => {
+    for (final t in tyres)
+      t.position: WheelStatus(
+        sidewall: reviewShotMark(
+          usableResult:
+              t.sidewall != null && !t.sidewall!.status.needsManualEntry,
+          pending: _pending(t.position, TyreShotKind.sidewall),
+        ),
+        tread: reviewShotMark(
+          usableResult: t.tread != null && !t.tread!.status.needsManualEntry,
+          pending: _pending(t.position, TyreShotKind.tread),
+        ),
+      ),
+  };
 
   /// A tyre is complete when both results are usable (no manual entry needed).
   static bool _tyreComplete(TyreInspection t) =>
@@ -204,15 +236,16 @@ class _ReviewScreenState extends State<ReviewScreen> {
         return Scaffold(
           appBar: AppBar(title: const Text(Strings.reviewTitle)),
           body: ListView(
-            padding: const EdgeInsets.all(16),
+            padding: const EdgeInsets.all(RodiSpace.l),
             children: [
               _SummaryCard(
+                wheels: _wheelMarks(tyres),
                 complete: tyres.where(_tyreComplete).length,
                 toVerify: toVerify,
                 inFlight: inFlight,
                 failed: failed,
               ),
-              const SizedBox(height: 8),
+              const SizedBox(height: RodiSpace.m),
               for (final t in tyres) ...[
                 TyreCard(
                   key: Key('tyre-${t.position.wire}'),
@@ -222,8 +255,9 @@ class _ReviewScreenState extends State<ReviewScreen> {
                   onEnterTyreCode: () => _enterTyreCode(t.position),
                   onEnterDepths: () => _enterDepths(t.position),
                 ),
+                const SizedBox(height: RodiSpace.m),
               ],
-              const SizedBox(height: 8),
+              const SizedBox(height: RodiSpace.s),
               _walkaroundSection(
                 context,
                 inspection?.walkaround,
@@ -234,15 +268,12 @@ class _ReviewScreenState extends State<ReviewScreen> {
                   inspection?.walkaround != null &&
                   !inspection!.walkaround!.status.needsManualEntry)
                 Padding(
-                  padding: const EdgeInsets.only(top: 8),
-                  child: FilledButton.tonalIcon(
+                  padding: const EdgeInsets.only(top: RodiSpace.m),
+                  child: OutlinedButton.icon(
                     key: const Key('openIntake'),
                     onPressed: widget.onOpenIntake,
                     icon: const Icon(Icons.assignment_outlined),
                     label: const Text(Strings.reviewOpenIntake),
-                    style: FilledButton.styleFrom(
-                      minimumSize: const Size.fromHeight(52),
-                    ),
                   ),
                 ),
               const SizedBox(height: 80),
@@ -250,33 +281,35 @@ class _ReviewScreenState extends State<ReviewScreen> {
           ),
           bottomNavigationBar: SafeArea(
             child: Padding(
-              padding: const EdgeInsets.all(12),
+              padding: const EdgeInsets.all(RodiSpace.l),
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   if (blocked)
-                    const Padding(
-                      padding: EdgeInsets.only(bottom: 8),
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: RodiSpace.s),
                       child: Text(
                         Strings.uploadsPending,
-                        key: Key('pendingWarning'),
+                        key: const Key('pendingWarning'),
+                        style: Theme.of(context).textTheme.bodySmall,
                       ),
                     )
                   else if (videoInFlight)
-                    const Padding(
-                      padding: EdgeInsets.only(bottom: 8),
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: RodiSpace.s),
                       child: Text(
                         Strings.videoStillProcessing,
-                        key: Key('videoPendingWarning'),
+                        key: const Key('videoPendingWarning'),
+                        style: Theme.of(context).textTheme.bodySmall,
                       ),
                     ),
-                  FilledButton(
-                    key: const Key('finalize'),
-                    onPressed: blocked ? null : widget.onFinalize,
-                    style: FilledButton.styleFrom(
-                      minimumSize: const Size.fromHeight(56),
+                  SizedBox(
+                    width: double.infinity,
+                    child: FilledButton(
+                      key: const Key('finalize'),
+                      onPressed: blocked ? null : widget.onFinalize,
+                      child: const Text(Strings.finalize),
                     ),
-                    child: const Text(Strings.finalize),
                   ),
                 ],
               ),
@@ -295,10 +328,10 @@ class _ReviewScreenState extends State<ReviewScreen> {
   ) {
     final video = items.where((i) => i.isVideo).lastOrNull;
     final title = Padding(
-      padding: const EdgeInsets.symmetric(vertical: 8),
+      padding: const EdgeInsets.symmetric(vertical: RodiSpace.s),
       child: Text(
         Strings.walkaroundSection,
-        style: Theme.of(context).textTheme.titleMedium,
+        style: Theme.of(context).textTheme.titleLarge,
       ),
     );
     if (walkaround != null && !walkaround.status.needsManualEntry) {
@@ -307,15 +340,27 @@ class _ReviewScreenState extends State<ReviewScreen> {
         children: [
           title,
           if (damages.isEmpty)
-            const Text(Strings.noDamagesFound, key: Key('noDamages'))
+            Row(
+              children: [
+                const Icon(Icons.check_circle, size: 20, color: RodiColors.ok),
+                const SizedBox(width: RodiSpace.s),
+                Text(
+                  Strings.noDamagesFound,
+                  key: const Key('noDamages'),
+                  style: Theme.of(context).textTheme.bodyLarge,
+                ),
+              ],
+            )
           else
-            for (final d in damages)
+            for (final d in damages) ...[
               DamageTile(
                 key: Key('damage-${d.damageId}'),
                 damage: d,
                 onConfirm: () => _decide(d, ReviewDecision.accepted),
                 onReject: () => _decide(d, ReviewDecision.rejected),
               ),
+              const SizedBox(height: RodiSpace.m),
+            ],
         ],
       );
     }
@@ -335,26 +380,29 @@ class _ReviewScreenState extends State<ReviewScreen> {
         title,
         Row(
           children: [
-            Icon(icon, size: 20),
-            const SizedBox(width: 8),
+            Icon(icon, size: 20, color: RodiColors.steel),
+            const SizedBox(width: RodiSpace.s),
             Expanded(child: Text(text, key: const Key('walkaroundStatus'))),
           ],
         ),
         if (video?.state == UploadState.failed)
           Padding(
-            padding: const EdgeInsets.only(top: 8),
-            child: FilledButton.icon(
+            padding: const EdgeInsets.only(top: RodiSpace.s),
+            child: OutlinedButton.icon(
               key: const Key('video-retry'),
               onPressed: () => _c.queue.retry(video!.id),
               icon: const Icon(Icons.refresh),
               label: const Text(Strings.retry),
-              style: FilledButton.styleFrom(minimumSize: const Size(48, 48)),
+              style: OutlinedButton.styleFrom(minimumSize: const Size(48, 48)),
             ),
           ),
         if (manual)
-          const Padding(
-            padding: EdgeInsets.only(top: 8),
-            child: Text(Strings.walkaroundManualNote),
+          Padding(
+            padding: const EdgeInsets.only(top: RodiSpace.s),
+            child: Text(
+              Strings.walkaroundManualNote,
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
           ),
       ],
     );
@@ -363,43 +411,79 @@ class _ReviewScreenState extends State<ReviewScreen> {
 
 class _SummaryCard extends StatelessWidget {
   const _SummaryCard({
+    required this.wheels,
     required this.complete,
     required this.toVerify,
     required this.inFlight,
     required this.failed,
   });
 
+  final Map<TyrePosition, WheelStatus> wheels;
   final int complete;
   final int toVerify;
   final int inFlight;
   final int failed;
 
   @override
-  Widget build(BuildContext context) => Card(
-    child: Padding(
-      padding: const EdgeInsets.all(12),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            Strings.tyresComplete(complete),
-            key: const Key('summaryTyres'),
-            style: Theme.of(context).textTheme.titleMedium,
-          ),
-          const SizedBox(height: 4),
-          Text(Strings.toVerify(toVerify), key: const Key('summaryVerify')),
-          if (inFlight > 0)
-            Text(
-              Strings.uploadsInFlight(inFlight),
-              key: const Key('summaryPending'),
+  Widget build(BuildContext context) {
+    final text = Theme.of(context).textTheme;
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(RodiSpace.l),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.center,
+          children: [
+            Semantics(
+              label: Strings.reviewCarMapLabel,
+              child: CarTyreMap(
+                key: const Key('reviewCarMap'),
+                dark: false,
+                wheels: wheels,
+                height: 128,
+              ),
             ),
-          if (failed > 0)
-            Text(
-              Strings.uploadsFailed(failed),
-              key: const Key('summaryFailed'),
+            const SizedBox(width: RodiSpace.l),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  AnimatedDefaultTextStyle(
+                    duration: RodiMotion.of(context, RodiMotion.base),
+                    style: text.titleMedium!.copyWith(
+                      fontFeatures: tabularFigures,
+                    ),
+                    child: Text(
+                      Strings.tyresComplete(complete),
+                      key: const Key('summaryTyres'),
+                    ),
+                  ),
+                  const SizedBox(height: RodiSpace.xs),
+                  Text(
+                    Strings.toVerify(toVerify),
+                    key: const Key('summaryVerify'),
+                    style: text.bodyMedium,
+                  ),
+                  if (inFlight > 0)
+                    Text(
+                      Strings.uploadsInFlight(inFlight),
+                      key: const Key('summaryPending'),
+                      style: text.bodySmall,
+                    ),
+                  if (failed > 0)
+                    Text(
+                      Strings.uploadsFailed(failed),
+                      key: const Key('summaryFailed'),
+                      style: text.bodyMedium?.copyWith(
+                        color: RodiColors.danger,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                ],
+              ),
             ),
-        ],
+          ],
+        ),
       ),
-    ),
-  );
+    );
+  }
 }
