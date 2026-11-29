@@ -148,7 +148,7 @@ class PhotoStage extends StatefulWidget {
 }
 
 class _PhotoStageState extends State<PhotoStage>
-    with SingleTickerProviderStateMixin {
+    with TickerProviderStateMixin {
   bool _busy = false;
 
   /// Slot picked by the receptionist (wheel or kind tap); null = follow the plan order.
@@ -159,11 +159,19 @@ class _PhotoStageState extends State<PhotoStage>
     duration: const Duration(milliseconds: 260),
   );
 
+  /// Post-shot confirmation pill ("Flanco guardado · Ahora: Banda"): fades in, stays, fades out (finite).
+  late final AnimationController _feedback = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 2200),
+  );
+  String? _feedbackText;
+
   InspectionController get _c => widget.controller;
 
   @override
   void dispose() {
     _flash.dispose();
+    _feedback.dispose();
     super.dispose();
   }
 
@@ -231,6 +239,20 @@ class _PhotoStageState extends State<PhotoStage>
       _chosen = nextInTyre;
     }
     if (wasComplete) HapticFeedback.heavyImpact();
+    final next = _active;
+    _feedbackText = wasComplete
+        ? (next == null
+              ? Strings.tyreDone(positionName(slot.position))
+              : Strings.tyreDoneNext(
+                  positionName(slot.position),
+                  positionName(next.position),
+                ))
+        : Strings.savedNext(
+            kindName(slot.kind),
+            next == null ? null : kindName(next.kind),
+            feminine: slot.kind == TyreShotKind.tread,
+          );
+    _feedback.forward(from: 0);
   }
 
   Future<void> _shoot({ShotSlot? slot}) async {
@@ -350,7 +372,45 @@ class _PhotoStageState extends State<PhotoStage>
                         ? capture as TorchCapable
                         : null,
                   ),
+                  if (_c.requiredShotsTaken == 0 && chosen == null)
+                    const Padding(
+                      padding: EdgeInsets.only(top: RodiSpace.s),
+                      child: _Pill(
+                        icon: Icons.touch_app_rounded,
+                        text: Strings.tapWheelHint,
+                      ),
+                    ),
                   const Spacer(),
+                  AnimatedBuilder(
+                    animation: _feedback,
+                    builder: (context, _) {
+                      final v = _feedback.value;
+                      if (!_feedback.isAnimating || _feedbackText == null) {
+                        return const SizedBox.shrink();
+                      }
+                      final opacity = v < 0.1
+                          ? v * 10
+                          : (v > 0.8 ? (1 - v) * 5 : 1.0);
+                      return Opacity(
+                        opacity: opacity.clamp(0.0, 1.0),
+                        child: Transform.translate(
+                          offset: Offset(0, 8 * (1 - opacity)),
+                          child: Padding(
+                            padding: const EdgeInsets.only(
+                              bottom: RodiSpace.s,
+                            ),
+                            child: _Pill(
+                              key: const Key('shot-feedback'),
+                              icon: Icons.check_circle_rounded,
+                              iconColor: RodiColors.success,
+                              text: _feedbackText!,
+                              strong: true,
+                            ),
+                          ),
+                        ),
+                      );
+                    },
+                  ),
                   if (complete && chosen != null)
                     Padding(
                       padding: const EdgeInsets.only(bottom: RodiSpace.s),
@@ -748,6 +808,54 @@ class _Chips extends StatelessWidget {
                 children: chips,
               ),
             ),
+    );
+  }
+}
+
+/// Rounded hint/confirmation pill over the camera.
+class _Pill extends StatelessWidget {
+  const _Pill({
+    super.key,
+    required this.icon,
+    required this.text,
+    this.iconColor = RodiColors.yellow,
+    this.strong = false,
+  });
+
+  final IconData icon;
+  final String text;
+  final Color iconColor;
+  final bool strong;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      margin: const EdgeInsets.symmetric(horizontal: RodiSpace.xl),
+      padding: const EdgeInsets.symmetric(
+        horizontal: RodiSpace.l,
+        vertical: RodiSpace.s + 2,
+      ),
+      decoration: BoxDecoration(
+        color: (strong ? RodiColors.white : RodiColors.ink).withValues(
+          alpha: strong ? 0.96 : 0.75,
+        ),
+        borderRadius: BorderRadius.circular(999),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, size: 20, color: iconColor),
+          const SizedBox(width: RodiSpace.s),
+          Flexible(
+            child: Text(
+              text,
+              style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                color: strong ? RodiColors.ink : RodiColors.white,
+              ),
+            ),
+          ),
+        ],
+      ),
     );
   }
 }

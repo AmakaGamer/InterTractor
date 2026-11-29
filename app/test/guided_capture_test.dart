@@ -102,6 +102,22 @@ void main() {
     await settle(tester);
   });
 
+  testWidgets('first-use hint, then a confirmation with the next step after each shot', (tester) async {
+    await pumpScreen(tester);
+    expect(find.text('Toca una rueda para cambiar'), findsOneWidget);
+    await tapShutter(tester);
+    expect(find.text('Toca una rueda para cambiar'), findsNothing);
+    expect(find.text('Flanco guardado · Ahora: Banda de rodadura'), findsOneWidget);
+    await tapShutter(tester);
+    expect(
+      find.text('Delantera izquierda lista · Siguiente: Delantera derecha'),
+      findsOneWidget,
+    );
+    await tester.pump(const Duration(seconds: 3));
+    expect(find.byKey(const Key('shot-feedback')), findsNothing, reason: 'the pill goes away');
+    await settle(tester);
+  });
+
   testWidgets('the Flanco/Banda switch picks the shot kind of the current tyre', (tester) async {
     await pumpScreen(tester);
     await tester.tap(find.byKey(const Key('kind-tread')));

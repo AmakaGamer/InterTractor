@@ -337,6 +337,14 @@ abstract final class Strings {
 
   static String tyreDone(String name) => '$name lista';
 
+  static String tyreDoneNext(String name, String next) =>
+      '$name lista · Siguiente: $next';
+
+  static String savedNext(String kind, String? nextKind, {bool feminine = false}) {
+    final saved = feminine ? 'guardada' : 'guardado';
+    return nextKind == null ? '$kind $saved' : '$kind $saved · Ahora: $nextKind';
+  }
+
   static String qualityTitle(String? reason) => switch (reason) {
     'blurry' => 'La foto parece movida',
     'dark' => 'Hay muy poca luz',
