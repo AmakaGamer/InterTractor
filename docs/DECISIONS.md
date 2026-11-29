@@ -429,3 +429,11 @@ Template:
 - **Why:** test the L2/L3/L5 readers with photos taken earlier without walking to a car or using the phone every time; faster iteration for every slot.
 - **Alternatives:** `file_picker` (works too, but `image_picker` gives the native gallery on Android and is endorsed for Windows); a separate test script (does not exercise the app).
 - **Impact:** **C:** demo stays on the phone (the jury must see the camera flow). **All:** picked files are uploaded to our own API only, like camera shots; RODI videos stay in `data/` and must not be copied into the app's folders.
+
+## D-037 · App: "Descargar PDF" via `file_saver`; skip buttons in capture
+- **When / who:** Sun 2026-11-29 · C
+- **Status:** active
+- **Decision:** report and intake screens get "Descargar PDF" next to "Compartir PDF": the same server PDF saved through the native "Guardar como" dialog (`file_saver` 0.3.x; Windows dialog, Android system file picker, no storage permission). Capture gets "Saltar al vídeo" (photo stage, while photos are missing) and "Saltar vídeo" (video stage): the review shows the missing tyres as "Sin foto" and no walk-around, exactly as an unfinished check-in.
+- **Why:** user feedback: a PDF to keep on the laptop, and testing one tyre without shooting all eight photos.
+- **Alternatives:** `file_selector` (no Android save dialog); hiding skip behind a debug flag (the receptionist also needs it when a wheel is not reachable).
+- **Impact:** **C** only. Resume after a skipped video reopens the capture screen (existing rule: no video queued = capture not finished).
