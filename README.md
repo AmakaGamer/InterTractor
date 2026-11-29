@@ -10,7 +10,7 @@ says so (`unmeasurable` + reason) and the app offers manual entry. Nothing is gu
 | 1 | Tyre code from text (`205/55 R16 91V`, DOT, XL/M+S…) | done, deterministic parser + full load/speed tables | `rodi/tyre/` |
 | 2 | Tyre code from a sidewall photo | done, vision LLM validated by the L1 parser; held-out photos: width 83 %, rim 92 %, load index 42 %, 0 % confident-wrong (see below) | `rodi/tyre/sidewall.py` |
 | 3 | Tread depth, 3 zones per tyre | _B: fill in_ | `rodi/tread/` |
-| 4 | Customer report | _C: fill in_ | `rodi/report/`, `app/` |
+| 4 | Customer report | done, one-page PDF/HTML/JSON in Spanish or Catalan, traffic light per tyre, axle recommendation, tyre age; shared from the phone (see below) | `rodi/report/`, `app/` |
 | 5 | 360° video → damage intake sheet | done, F1 0.61 on RODI's 5 sample cars (see below) | `rodi/damage/` |
 
 ## Quickstart
@@ -70,8 +70,70 @@ Single levels still work: `python -m rodi.cli 1 "205/55 R16 91V"`, `python -m ro
 marked `origin: "mock"`: never use it for grading.
 
 ## Backend API and mobile app
-- API: `uvicorn rodi.api:app --host 0.0.0.0 --port 8000` (single worker). Endpoints: `docs/CONTRACT.md` §5.
-- App (Flutter, Android): `app/`. _C: add build/run steps and how the phone reaches the laptop (D-008)._
+The phone is only a camera and a screen: it holds no API key and calls no AI service. All processing runs on a
+laptop on the same Wi-Fi (D-008).
+
+**1. Backend (laptop)**
+```bash
+source .venv/bin/activate
+uvicorn rodi.api:app --host 0.0.0.0 --port 8000      # single worker; keep it that way (in-process job queue)
+curl http://localhost:8000/health                    # {"status":"ok", ..., "mocked":["measure_tread"]}
+ipconfig getifaddr en0                               # macOS: the laptop's LAN IP (Windows: ipconfig, Linux: ip a)
+```
+`/health` lists in `mocked` the modules still served by mocks; set `RODI_USE_MOCKS=1` to force mocks for every level (UI work
+without API spend; every mock value is marked and the report shows a red "DATOS DE PRUEBA" banner). Endpoints:
+`docs/CONTRACT.md` §5. Stored data: one JSON per inspection in `data/inspections/`, uploads in `data/uploads/`
+(both gitignored); a backend restart mid-demo keeps every stored result. While B's L3 module is missing, tread depth comes from the mock (marked as test data) or from the three gauge depths typed in the app.
+
+| Variable (prefix `RODI_API_`) | Meaning |
+|---|---|
+| `RODI_API_REPORT_WORKSHOP_NAME`, `RODI_API_REPORT_LOGO_PATH`, `RODI_API_REPORT_FOOTER_NOTE` | branding of the customer report (default "Tu taller", no logo) |
+| `RODI_API_MAX_IMAGE_MB`, `RODI_API_MAX_VIDEO_MB` | upload caps (15 / 200 MB) |
+| `RODI_API_MAX_CONCURRENT_JOBS`, `RODI_API_MAX_PENDING_JOBS` | background job limits (2 / 50; above that the API answers 429) |
+| `RODI_API_MANUAL_TREAD_UNCERTAINTY_MM` | ± stored with a hand-typed gauge depth (0.5 mm) |
+| `RODI_API_INSPECTIONS_DIR`, `RODI_API_UPLOAD_DIR`, `RODI_API_ARTIFACTS_DIR` | storage paths (L5 evidence images default to the engine's output dir) |
+| `RODI_API_CORS_ORIGINS` | only for browser clients; the Android app needs none |
+
+**2. App (Android phone, Flutter ≥ 3.32 / Dart ≥ 3.8)**
+```bash
+cd app
+flutter pub get
+flutter test                                          # widget + unit tests, fake API, no phone needed
+flutter run --dart-define=RODI_API_BASE=http://<laptop-ip>:8000          # phone in USB debugging mode
+flutter build apk --debug --dart-define=RODI_API_BASE=http://<laptop-ip>:8000   # APK to install by hand
+```
+The address can also be typed on the app's first screen ("Continuar" calls `/health`) and says clearly
+and the screen says whether the server is down or the address is wrong. Plain HTTP is allowed only in **debug** builds
+(`android/app/src/debug/AndroidManifest.xml`); a release build needs HTTPS. If the venue Wi-Fi isolates devices,
+use the phone's hotspot for the laptop, or an HTTPS tunnel (ngrok, Tailscale Funnel) and a release build.
+Permissions asked: camera (photos and video) and microphone (right before the video only: the camera plugin always
+records an audio track; it is kept muted and no sound reaches the server).
+
+**3. The receptionist's flow (target < 3 min hands-on)**
+1. Vehicle: plate and make/model, both optional ("Saltar datos").
+2. Tyres FL → FR → RR → RL: one sidewall photo and one tread photo each, in the in-app camera ("Añadir otra" for a
+   2nd/3rd photo, "Repetir la última" to retake). Photos are downscaled on the phone and uploaded in the background while the
+   receptionist keeps shooting; the queue survives a bad Wi-Fi or an app kill and retries by itself.
+3. 360° walk-around video (stops itself at 90 s).
+4. Review: every value with its certainty in words; anything unreadable or doubtful is one tap away from manual entry
+   (typed tyre code, three gauge depths); each damage is confirmed or rejected with its evidence photo.
+5. Customer report (L4) shown on the phone and shared as PDF; workshop intake sheet (L5) with the customer's
+   signature on the phone, shared as PDF.
+
+**L4 customer report** (`rodi/report/`, D-023): built on the server, so the app, the laptop and the PDF show the
+same thing (`GET /inspections/{id}/report.pdf|report|report.json?lang=es|ca`). One A4 page: per tyre the depth of
+each zone with a traffic light (colour + shape + word: Ilegal < 1.6 mm, Cambiar < 3 mm, Planificar < 4 mm,
+Correcto), size, load/speed in plain words, tyre age from the DOT, and per axle one recommendation (the worst tyre
+decides; tyres are replaced in pairs). Honest wording: certainty is said in words ("Medido", "Estimado",
+"Por verificar", "Introducido a mano"); an axle with an unmeasured tyre is never "Correcto"; a doubtful reading
+below the legal minimum says "puede estar por debajo del mínimo legal"; age ≥ 6 years is advice, not a legal rule.
+
+**L5 intake sheet** (`rodi/report/intake_*`, D-027): multi-page A4 in the layout of RODI's own sheets: header,
+top-down car with numbered pins (solid = Confirmado, ring = Pendiente de verificar), damage table, zones without
+damage and zones that could not be checked, one detail block per damage (frame with the damage circled + zoomed
+crop), and a conformity page signed by the customer on the phone. The signature is bound to the exact list shown:
+if the list changes afterwards, the sheet goes back to "Pendiente de firma". A failed walk-around never produces a
+"sin desperfectos" sheet.
 
 ## How each level works
 - **L1**: a deterministic parser for size, load index (with kg), speed symbol (with km/h), construction, DOT week/year
@@ -120,10 +182,9 @@ marked `origin: "mock"`: never use it for grading.
 | Google Gemini API (`google-genai` 3.6.1) | supported for L2/L5, **not used** in our results or demo | `gemini-3.6-flash` via `RODI_VLM_PROVIDER=gemini` (reachable 2026-11-28, D-020) | not validated on our evals (quota/503 on the measuring days); D-029 keeps it off until it is |
 | OpenAI API (`openai` 3.60.0, Responses API) | L2 sidewall reading, L5 damage survey/detect/verify | `gpt-5.4-mini` via `RODI_VLM_PROVIDER=openai` + `RODI_VLM_MODEL` (D-029) | **primary**: every L2/L5 number in this README was measured with it; strict JSON-schema output, temperature 0 |
 | _B: L3 services, if any_ | | | |
-| _C: report/PDF services, if any_ | | | |
 
 Classical (local, no external service): OpenCV (`opencv-python-headless` 5.1) for video decoding, frame sampling and
-sharpness; Pillow + `pillow-heif` for image decoding and crops. All model calls go through one module, `rodi/llm.py`.
+sharpness; Pillow + `pillow-heif` for image decoding and crops; `fpdf2` (with the embedded DejaVu Sans font) for the report and intake-sheet PDFs. The app and the API (L4 report, L5 sheet, signature) use no external service. All model calls go through one module, `rodi/llm.py`.
 It handles timeouts, retries on transient errors only, typed failures (refusal, invalid output, unavailable) and the
 disk cache. The phone app never holds an API key.
 
