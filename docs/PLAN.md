@@ -101,6 +101,9 @@ Rule of thumb from RODI: *one level done well beats five half-done* — if a lev
 - [x] M2: L5 intake sheet: top-down car with numbered pins, confirm/reject per item, multi-page PDF like RODI's, on-phone conformity signature (D-027)
 - [x] M3: guided capture + on-phone quality check (D-034) — *car map is the navigation (tap a wheel, Flanco/Banda switch, wheel halves fill), framing guide per shot kind, flash + haptics, torch, walk-around ring on the video; `LumaQualityGate` warns (dark/glare/blur, thresholds are guesses) with "Usar igualmente"; 221 Flutter tests*
 - [x] M3: UI/UX polish — *RODI design system (palette from the slides, Archivo font, tokens, light/dark), all screens restyled, review car overview; rendered at phone size in widget tests, **not yet seen on the real phone***
+- [x] M3: sidewall code breakdown on the tyre card like RODI's slide (7 fields, "No leído"/"Comprobar", DOT-only read kept) — *installed on the phone, not yet seen with a live result; L2 reader issues found on real photos (prompt example 91V copied, one bad photo erases a good size, `D17.98M` breaks the parser, OpenAI invents sizes on far shots) reported to A*
+- [x] App testing aids: Windows build + gallery/file picker (D-039), skip buttons + "Descargar PDF" (D-040)
+- [x] L5 circles on the damage: coarse-to-fine zoom call in A's engine, always a circle (D-041, D-042, experiment l5-E6) — *A to review; `tests/damage/test_evidence.py` does not import on Windows (`os.geteuid`), pre-existing, A to fix*
 - [ ] M3: timing test < 3 min on the real phone + calibrate quality thresholds on our photos
 - [x] M4: README C sections (backend run + `RODI_API_*` table, app build/run + phone↔laptop, receptionist flow, L4/L5 method, no external service for app/report) + `app/README.md` — *Flutter steps not re-run on this laptop (no SDK here)*
 - [ ] M4: backup demo video/screenshots, slides, rehearsals

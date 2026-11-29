@@ -3,6 +3,7 @@ import 'dart:typed_data';
 import 'package:flutter/widgets.dart';
 import 'package:rodi_vision/src/capture/capture_service.dart';
 import 'package:rodi_vision/src/capture/image_processor.dart';
+import 'package:rodi_vision/src/capture/media_picker.dart';
 import 'package:rodi_vision/src/capture/quality_gate.dart';
 
 /// Offline camera: returns small distinct byte blobs standing in for JPEGs.
@@ -100,5 +101,27 @@ class FakeQualityGate implements QualityGate {
       return const QualityVerdict.retake('blurry');
     }
     return const QualityVerdict.pass();
+  }
+}
+
+/// Gallery / file dialog stand-in: returns [photo] / [videoPath], or null (cancelled) when they are null.
+class FakeMediaPicker implements MediaPicker {
+  FakeMediaPicker({this.photo, this.videoPath});
+
+  Uint8List? photo;
+  String? videoPath;
+  int photoPicks = 0;
+  int videoPicks = 0;
+
+  @override
+  Future<Uint8List?> pickPhoto() async {
+    photoPicks++;
+    return photo;
+  }
+
+  @override
+  Future<String?> pickVideo() async {
+    videoPicks++;
+    return videoPath;
   }
 }

@@ -4,6 +4,7 @@ import '../l10n/strings.dart';
 import '../models/models.dart';
 import '../theme/rodi_theme.dart';
 import 'traffic_light.dart';
+import 'tyre_code_breakdown.dart';
 
 String positionLabel(TyrePosition p) => switch (p) {
   TyrePosition.fl => Strings.tyreDi,
@@ -294,30 +295,45 @@ class _SidewallSection extends StatelessWidget {
       return _Pending(pending: pending, onEnter: onEnter, prefix: 'sidewall');
     }
     final spec = r.spec;
-    final code = spec?.normalized ?? spec?.raw;
-    if (r.status.needsManualEntry || code == null || code.isEmpty) {
+    // Nothing decoded (or an error/unmeasurable result): manual entry, as before.
+    if (spec == null || !hasDecodedField(spec)) {
       return _Unmeasured(
         reason: r.reason,
         onEnter: onEnter,
         buttonKey: const Key('enterTyreCode'),
       );
     }
-    final dot = spec?.dot;
-    final dotText = dot == null
-        ? null
-        : (dot.year != null && dot.week != null
-              ? '${Strings.dotLabel}: ${dot.week.toString().padLeft(2, '0')}/${dot.year}'
-              : Strings.dotUnknown);
+    final theme = Theme.of(context).textTheme;
+    final code = spec.normalized;
+    final sizeRead = code != null && code.isNotEmpty;
+    final raw = spec.raw.trim();
+    // A partial read (e.g. DOT only) still offers the manual-entry button with its usual key.
+    final partial = r.status.needsManualEntry || !sizeRead;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(
-          code,
-          key: const Key('tyreCodeText'),
-          style: Theme.of(context).textTheme.titleLarge,
-        ),
-        if (dotText != null)
-          Text(dotText, style: Theme.of(context).textTheme.bodySmall),
+        if (sizeRead)
+          Text(code, key: const Key('tyreCodeText'), style: theme.titleLarge)
+        else
+          Text(
+            Strings.sizeNotRead,
+            key: const Key('sizeNotRead'),
+            style: theme.titleMedium?.copyWith(color: RodiColors.unknown),
+          ),
+        const SizedBox(height: RodiSpace.s),
+        TyreCodeBreakdown(spec: spec, fieldConfidence: r.fieldConfidence),
+        // What the model saw, only when it could not be decoded: helps the receptionist type it in.
+        if (!sizeRead && raw.isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.only(top: RodiSpace.xs),
+            child: Text(
+              '${Strings.rawTextLabel}: $raw',
+              key: const Key('rawSidewallText'),
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: theme.bodySmall?.copyWith(color: RodiColors.unknown),
+            ),
+          ),
         const SizedBox(height: RodiSpace.xs),
         _Badges(
           needsVerification: r.needsVerification,
@@ -326,10 +342,10 @@ class _SidewallSection extends StatelessWidget {
         ),
         if (onEnter != null)
           TextButton.icon(
-            key: const Key('editTyreCode'),
+            key: Key(partial ? 'enterTyreCode' : 'editTyreCode'),
             onPressed: onEnter,
             icon: const Icon(Icons.edit, size: 16),
-            label: const Text(Strings.edit),
+            label: Text(partial ? Strings.enterManuallyBtn : Strings.edit),
           ),
       ],
     );

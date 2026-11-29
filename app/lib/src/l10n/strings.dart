@@ -107,6 +107,41 @@ abstract final class Strings {
   static const treadSection = 'Banda de rodadura';
   static const dotLabel = 'Fabricación';
   static const dotUnknown = 'Fecha ilegible';
+
+  // Existing photos/videos (gallery on the phone, file dialog on the laptop).
+  static const fromGallery = 'Galería';
+  static const skipPhotos = 'Saltar al vídeo';
+  static const skipVideo = 'Saltar vídeo';
+  static const pickVideo = 'Elegir vídeo';
+  static const noCameraPreview =
+      'Sin cámara: pulsa el disparador para elegir una foto guardada';
+
+  // Sidewall code breakdown (same fields as RODI's slide).
+  static const sizeNotRead = 'Medida no leída';
+  static const rawTextLabel = 'Texto leído';
+  static const fieldNotRead = 'No leído';
+  static const fieldCheck = 'Comprobar';
+  static const fieldWidth = 'Ancho';
+  static const fieldProfile = 'Perfil';
+  static const fieldConstruction = 'Construcción';
+  static const fieldRim = 'Llanta';
+  static const fieldLoad = 'Índice de carga';
+  static const fieldSpeed = 'Velocidad máxima';
+  static const fieldDot = 'Fabricación (DOT)';
+  static String widthMeaning(int mm) => '$mm mm';
+  static String profileMeaning(int pct) => 'alto del flanco: $pct % del ancho';
+  static const constructionRadial = 'radial';
+  static const constructionDiagonal = 'diagonal';
+  static const constructionBelted = 'diagonal cinturada';
+  static String rimMeaning(String inches) => '$inches pulgadas de diámetro';
+  static String loadMeaning(int kg) => '$kg kg por neumático';
+  static String speedMeaning(int kmh) => '$kmh km/h';
+  static String dotMeaning(int week, int year) => 'semana $week de $year';
+  static String ageYears(int years) => switch (years) {
+    0 => 'menos de 1 año',
+    1 => '1 año',
+    _ => '$years años',
+  };
   static const noResultYet = 'Procesando...';
   static const flagGlare = 'Reflejos en la foto';
   static const flagNearThreshold = 'Cerca de un límite';
@@ -235,6 +270,9 @@ abstract final class Strings {
   static const reportNotFound =
       'No se encontró la inspección en el servidor. Pulsa Reintentar o vuelve a empezar.';
   static const reportSharePdf = 'Compartir PDF';
+  static const downloadPdf = 'Descargar PDF';
+  static const pdfSaved = 'PDF guardado';
+  static const pdfSaveFailed = 'No se pudo guardar el PDF';
   static const reportPreparingPdf = 'Preparando PDF...';
   static const reportShareFailed =
       'No se pudo compartir el PDF. Pulsa Compartir PDF para reintentar.';

@@ -1,5 +1,7 @@
 import 'dart:io';
+import 'dart:typed_data';
 
+import 'package:file_saver/file_saver.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
 
@@ -67,3 +69,29 @@ Future<String> stagePdfInTemp(ReportPdf pdf) async =>
 /// Default [PdfCleaner]: app temp directory.
 Future<void> clearStagedPdfs() async =>
     clearStagedPdfsIn(await getTemporaryDirectory());
+
+/// Saves a PDF where the user chooses ("Guardar como" on Windows, the system file picker on Android).
+/// A fake replaces it in tests.
+abstract interface class PdfSaver {
+  /// True when saved, false when the user cancelled the dialog.
+  Future<bool> savePdf(ReportPdf pdf);
+}
+
+/// Real [PdfSaver] over file_saver.
+class FileSaverPdfSaver implements PdfSaver {
+  const FileSaverPdfSaver();
+
+  @override
+  Future<bool> savePdf(ReportPdf pdf) async {
+    final name = pdf.filename.toLowerCase().endsWith('.pdf')
+        ? pdf.filename.substring(0, pdf.filename.length - 4)
+        : pdf.filename;
+    final path = await FileSaver.instance.saveAs(
+      name: name,
+      bytes: Uint8List.fromList(pdf.bytes),
+      fileExtension: 'pdf',
+      mimeType: MimeType.pdf,
+    );
+    return path != null && path.isNotEmpty;
+  }
+}

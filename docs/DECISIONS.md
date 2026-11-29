@@ -464,3 +464,34 @@ Template:
 - **Impact:** **All:** set `RODI_L2_MODEL=gpt-5.5` in your `.env`, otherwise L2 stays on mini. L2 caches are per model,
   so the first run re-pays the calls; a photo takes ~40 s (processing time is not graded). **C:** `ok` now happens on
   ~1 in 4 photos; 1 of 10 dev `ok` photos had a wrong speed symbol, so keep the speed visible on the confirm screen.
+## D-039 · App: pick saved photos/videos (`image_picker`) and a Windows desktop build for testing
+- **When / who:** Sun 2026-11-29 · C
+- **Status:** active
+- **Decision:** the app gets `image_picker` (Flutter team plugin): a "Galería" button on the photo stage and "Elegir vídeo" on the video stage feed a saved photo/video through the same downscale, quality check and upload queue as a camera shot. `app/windows/` is added; on desktop the camera is replaced by `FileCaptureService` (shutter = file dialog), so the full flow runs on the laptop: `cd app; flutter run -d windows --dart-define=RODI_API_BASE=http://localhost:8000`.
+- **Why:** test the L2/L3/L5 readers with photos taken earlier without walking to a car or using the phone every time; faster iteration for every slot.
+- **Alternatives:** `file_picker` (works too, but `image_picker` gives the native gallery on Android and is endorsed for Windows); a separate test script (does not exercise the app).
+- **Impact:** **C:** demo stays on the phone (the jury must see the camera flow). **All:** picked files are uploaded to our own API only, like camera shots; RODI videos stay in `data/` and must not be copied into the app's folders.
+
+## D-040 · App: "Descargar PDF" via `file_saver`; skip buttons in capture
+- **When / who:** Sun 2026-11-29 · C
+- **Status:** active
+- **Decision:** report and intake screens get "Descargar PDF" next to "Compartir PDF": the same server PDF saved through the native "Guardar como" dialog (`file_saver` 0.3.x; Windows dialog, Android system file picker, no storage permission). Capture gets "Saltar al vídeo" (photo stage, while photos are missing) and "Saltar vídeo" (video stage): the review shows the missing tyres as "Sin foto" and no walk-around, exactly as an unfinished check-in.
+- **Why:** user feedback: a PDF to keep on the laptop, and testing one tyre without shooting all eight photos.
+- **Alternatives:** `file_selector` (no Android save dialog); hiding skip behind a debug flag (the receptionist also needs it when a wheel is not reachable).
+- **Impact:** **C** only. Resume after a skipped video reopens the capture screen (existing rule: no video queued = capture not finished).
+
+## D-041 · L5 damage location: coarse-to-fine zoom call per damage; no circle when it cannot be located
+- **When / who:** Sun 2026-11-29 · C (in A's engine, at the user's request; A to review)
+- **Status:** superseded by D-042 (the "no circle" rule only; the zoom call stays)
+- **Decision:** after aggregation, the best evidence frame of each final damage is cropped around the detect box (`rodi/damage/refine.py`, prompt `l5-refine-v1`) and the vision model is asked once, with that one image, for a tight box. Plausible box → it replaces the detect box (circle and crop move there). "Not visible" or a box over half the zoom → the evidence keeps the frame but has no box and no crop: the PDF prints "Ubicación exacta sin confirmar · ver plano", the app shows the frame. Failed call → detect box kept. At most `MAX_REFINE_CALLS` = 12 per video (call cap 27 → 39). Setting `RODI_L5_REFINE_BOXES` (default true). No contract change (`Evidence.bbox` was already optional); `meta.extra.refine_*` counts and `meta.prompt_version` record it.
+- **Why:** users saw the damage named correctly but circled in the wrong place (wheel, floor). Detect boxes from multi-frame calls are unreliable; a zoomed single-image call puts ~9 of 15 on the damage (was ~4) and removes the confident-but-wrong circles (experiment l5-E6).
+- **Alternatives:** grid overlay, lettered cells, full gpt-5.4, local Qwen2.5-VL 3B (Ollama), Gemini native boxes (quota exhausted): all tried in l5-E6, worse or unavailable. Retry Gemini boxes for this one step when its quota allows.
+- **Impact:** **A:** review `refine.py` and the hook in `walkaround.py` (`_make_refiner`, `_make_evidence_lookup`); old-pipeline tests now build `Settings(..., l5_refine_boxes=False)`. **C:** PDF caption reworded. **All:** L5 runs make up to ~8 more model calls per car.
+
+## D-042 · L5: every damage always has a circle (supersedes the "no circle" rule of D-041)
+- **When / who:** Sun 2026-11-29 · C (user decision)
+- **Status:** active
+- **Decision:** the zoom call of D-041 always yields a box. Prompt `l5-refine-v2` asks for the best guess even when the model is unsure; "not visible" → that guess is used, a box over half the zoom → used as is (broad but on the area), failed call or malformed box → the detect box is kept. `Evidence.bbox` and the crop are therefore always present for engine results; `meta.extra.refine_{refined,vague,not_found,failed}` still says how sure each circle is.
+- **Why:** the user (product owner) requires a circle on every damage, as accurate as possible: an intake sheet without a marked spot is not acceptable.
+- **Alternatives:** no circle when unsure (D-041, rejected by the user); a wider "approximate" ring (would need a contract field to tell the PDF/app; not now).
+- **Impact:** **A:** review; **C:** the PDF "Ubicación exacta sin confirmar" caption now only appears for results without a box (mocks/legacy). Unsure circles are not visually distinguished yet.

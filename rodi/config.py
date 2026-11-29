@@ -33,6 +33,9 @@ class Settings(BaseSettings):
     l5_condition_model: str | None = None
     # E5-D2: what the condition call is shown; "tiles" is consumed by the tiles step (not before S4)
     l5_condition_images: Literal["frames", "tiles"] = "frames"
+    # Coarse-to-fine damage location: one zoomed single-image call per final damage moves the evidence box onto the
+    # damage, or removes it when the model cannot point at it (rodi/damage/refine.py, D-041)
+    l5_refine_boxes: bool = True
     # L2 read strategy (rodi.tyre.sidewall.STRATEGIES; names duplicated here to avoid an import cycle, a test keeps
     # them in sync). Chosen on our dev photos (docs/experiments/l2.md): overview_tiles (D-024) plus a re-read of
     # the photo turned so its text is upright when the first read says it is turned (D-028).

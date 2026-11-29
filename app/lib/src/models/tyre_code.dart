@@ -27,8 +27,11 @@ class TyreSpec {
     this.widthMm,
     this.aspectRatio,
     this.rimIn,
+    this.construction,
     this.loadIndex,
+    this.loadKg,
     this.speedSymbol,
+    this.speedKmh,
     this.dot,
   });
 
@@ -36,9 +39,20 @@ class TyreSpec {
   final String? normalized;
   final int? widthMm;
   final int? aspectRatio;
-  final int? rimIn;
+
+  /// Rim diameter in inches; a double because sizes like 16.5 exist.
+  final double? rimIn;
+
+  /// Construction letter as printed: R (radial), D (diagonal), B (bias-belted).
+  final String? construction;
   final int? loadIndex;
+
+  /// Max load per tyre for [loadIndex], from the server's table (never computed in the app).
+  final int? loadKg;
   final String? speedSymbol;
+
+  /// Max speed for [speedSymbol], from the server's table.
+  final int? speedKmh;
   final DotCode? dot;
 
   factory TyreSpec.fromJson(Map<String, dynamic> json) {
@@ -48,9 +62,12 @@ class TyreSpec {
       normalized: asString(json['normalized']),
       widthMm: asInt(json['width_mm']),
       aspectRatio: asInt(json['aspect_ratio']),
-      rimIn: asInt(json['rim_in']),
+      rimIn: asDouble(json['rim_in']),
+      construction: asString(json['construction']),
       loadIndex: asInt(json['load_index']),
+      loadKg: asInt(json['load_kg']),
       speedSymbol: asString(json['speed_symbol']),
+      speedKmh: asInt(json['speed_kmh']),
       dot: dot == null ? null : DotCode.fromJson(dot),
     );
   }
@@ -67,6 +84,7 @@ class TyreCodeResult {
     this.reason,
     this.spec,
     this.elementId,
+    this.fieldConfidence = const {},
   });
 
   final ResultStatus status;
@@ -78,9 +96,17 @@ class TyreCodeResult {
   final TyreSpec? spec;
   final String? elementId;
 
+  /// Per-field confidence keyed like the server (`width_mm`, `load_index`, `dot.year`, ...); empty if absent.
+  final Map<String, double> fieldConfidence;
+
   factory TyreCodeResult.fromJson(Map<String, dynamic> json) {
     final spec = asMap(json['spec']);
+    final fc = asMap(json['field_confidence']) ?? const {};
     return TyreCodeResult(
+      fieldConfidence: {
+        for (final e in fc.entries)
+          if (e.value is num) e.key: (e.value as num).toDouble(),
+      },
       status: ResultStatus.parse(json['status']),
       needsVerification: asBool(json['needs_verification']),
       confidence: asDouble(json['confidence']),

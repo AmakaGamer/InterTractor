@@ -2,14 +2,19 @@ import 'dart:typed_data';
 
 import 'package:flutter/widgets.dart';
 
-/// Camera failure with a stable [code] (`permission_denied`, `no_camera`, `capture_failed`).
+/// Camera failure with a stable [code] (`permission_denied`, `no_camera`, `capture_failed`, `cancelled`).
 class CaptureException implements Exception {
   const CaptureException(this.code, [this.message]);
 
   final String code;
   final String? message;
 
+  /// The user closed the gallery/file dialog without choosing: not an error, nothing to report.
+  static const cancelled = 'cancelled';
+
   bool get isPermissionDenied => code == 'permission_denied';
+
+  bool get isCancelled => code == cancelled;
 
   @override
   String toString() =>

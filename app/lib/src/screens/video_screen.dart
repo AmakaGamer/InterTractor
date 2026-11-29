@@ -189,13 +189,34 @@ class _VideoScreenState extends State<VideoScreen> {
       }
       widget.onFinished();
     } on Exception catch (e) {
-      _logVideoError(e);
+      // Laptop build: "stop" opens a file dialog; closing it is not an error.
+      final cancelled = e is CaptureException && e.isCancelled;
+      if (!cancelled) _logVideoError(e);
       if (mounted) {
         setState(() {
           _recording = false;
-          _error = Strings.videoFailed;
+          _error = cancelled ? null : Strings.videoFailed;
         });
       }
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  /// A saved walk-around video instead of recording one; queued exactly like a recording.
+  Future<void> _pickVideo() async {
+    if (_busy || _recording) return;
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      final item = await widget.controller.pickVideo();
+      if (!mounted || item == null) return; // cancelled
+      widget.onFinished();
+    } on Exception catch (e) {
+      _logVideoError(e);
+      if (mounted) setState(() => _error = Strings.videoFailed);
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -403,6 +424,33 @@ class _VideoScreenState extends State<VideoScreen> {
                         ),
                       ),
                     ),
+                    if (!_recording && widget.controller.picker != null)
+                      Padding(
+                        padding: const EdgeInsets.only(top: RodiSpace.s),
+                        child: OutlinedButton.icon(
+                          key: const Key('pick-video'),
+                          onPressed: _busy ? null : _pickVideo,
+                          icon: const Icon(Icons.video_library_rounded),
+                          label: const Text(Strings.pickVideo),
+                          style: OutlinedButton.styleFrom(
+                            minimumSize: const Size(48, 48),
+                          ),
+                        ),
+                      ),
+                    if (!_recording)
+                      Padding(
+                        padding: const EdgeInsets.only(top: RodiSpace.s),
+                        child: TextButton.icon(
+                          key: const Key('skip-video'),
+                          onPressed: _busy ? null : widget.onFinished,
+                          icon: const Icon(Icons.skip_next_rounded),
+                          label: const Text(Strings.skipVideo),
+                          style: TextButton.styleFrom(
+                            foregroundColor: RodiColors.white,
+                            minimumSize: const Size(48, 48),
+                          ),
+                        ),
+                      ),
                     if (!_recording && widget.onBack != null)
                       Padding(
                         padding: const EdgeInsets.only(top: RodiSpace.s),

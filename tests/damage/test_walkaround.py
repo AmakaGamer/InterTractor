@@ -134,7 +134,7 @@ def _client(**overrides: Handler) -> ScriptedLLM:
 @pytest.fixture
 def out_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     out = tmp_path / "outputs"
-    settings = Settings(_env_file=None, output_dir=out, l5_condition_check=False)  # type: ignore[call-arg]
+    settings = Settings(_env_file=None, output_dir=out, l5_condition_check=False, l5_refine_boxes=False)  # type: ignore[call-arg]
     monkeypatch.setattr(wk, "get_settings", lambda: settings)
     return out
 
@@ -331,7 +331,9 @@ def test_registry_serves_the_real_engine() -> None:
 def test_detect_prompt_version_comes_from_settings(
     video: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, configured: str, expected: str
 ) -> None:
-    settings = Settings(_env_file=None, output_dir=tmp_path / "o", l5_detect_prompt=configured)  # type: ignore[call-arg]
+    settings = Settings(
+        _env_file=None, output_dir=tmp_path / "o", l5_detect_prompt=configured, l5_refine_boxes=False
+    )  # type: ignore[call-arg]
     monkeypatch.setattr(wk, "get_settings", lambda: settings)
     versions: list[str] = []
     client = _client()
@@ -352,7 +354,7 @@ def test_detect_prompt_version_comes_from_settings(
 def test_verify_mode_decides_whether_a_rejection_deletes_the_item(
     video: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, mode: str, rear_door_kept: bool
 ) -> None:
-    settings = Settings(_env_file=None, output_dir=tmp_path / "o", l5_verify_mode=mode)  # type: ignore[call-arg]
+    settings = Settings(_env_file=None, output_dir=tmp_path / "o", l5_verify_mode=mode, l5_refine_boxes=False)  # type: ignore[call-arg]
     monkeypatch.setattr(wk, "get_settings", lambda: settings)
 
     def reject_rear_door(prompt: str, n: int) -> dict[str, Any]:
@@ -386,7 +388,7 @@ _JUDGE_LINE = re.compile(r"- image (\d+): .*judge: ([a-z_, ]+)")
 @pytest.fixture
 def cond_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     out = tmp_path / "outputs"
-    settings = Settings(_env_file=None, output_dir=out, l5_condition_check=True)  # type: ignore[call-arg]
+    settings = Settings(_env_file=None, output_dir=out, l5_condition_check=True, l5_refine_boxes=False)  # type: ignore[call-arg]
     monkeypatch.setattr(wk, "get_settings", lambda: settings)
     return out
 
@@ -676,7 +678,9 @@ def _named(name: str, **overrides: Handler) -> _NamedLLM:
 def _stage_setup(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, **settings_kw: Any
 ) -> tuple[_NamedLLM, dict[str, _NamedLLM]]:
-    settings = Settings(_env_file=None, output_dir=tmp_path / "outputs", **settings_kw)  # type: ignore[call-arg]
+    settings = Settings(
+        _env_file=None, output_dir=tmp_path / "outputs", **{"l5_refine_boxes": False, **settings_kw}
+    )  # type: ignore[call-arg]
     monkeypatch.setattr(wk, "get_settings", lambda: settings)
     default = _named("m-default", condition=_condition(_judgement(1, "headlight", "ok")))
     others = {
