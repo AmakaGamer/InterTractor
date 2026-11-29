@@ -11,7 +11,7 @@ from importlib import resources
 
 from pydantic import BaseModel, ConfigDict, Field
 
-PROMPT_VERSION = "sidewall-v1"
+PROMPT_VERSION = "sidewall-v2"
 """Bump on ANY wording change of ``prompts/sidewall.md`` (also its first line); part of the LLM cache key."""
 
 MAX_REGION_TEXT_CHARS = (
@@ -62,6 +62,7 @@ class SidewallRead(BaseModel):
     size_line: TextRegion | None
     dot_line: TextRegion | None
     markings: list[TextRegion] = Field(max_length=MAX_MARKINGS)
+    text_rotation_deg: int | None = Field(ge=-180, le=180)  # clockwise turn that makes the main text upright
 
 
 def load_prompt() -> str:

@@ -21,7 +21,7 @@ from rodi.tyre.sidewall import read_sidewall
 from rodi.tyre.vlm_schema import Legibility, SidewallRead, TextRegion
 
 
-@pytest.fixture(autouse=True, params=["baseline", "overview_tiles"])
+@pytest.fixture(autouse=True, params=["baseline", "overview_tiles", "overview_tiles_upright"])
 def _strategy(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch) -> None:
     """Robustness must hold for the re-read pipeline (baseline) and for the production default (D-024)."""
     monkeypatch.setenv("RODI_L2_READ_STRATEGY", request.param)
@@ -50,6 +50,7 @@ def _read(size: str | None = "205/55 R16 91V", dot: str | None = "DOT 4B2X 3423"
         size_line=_region(size) if size is not None else None,
         dot_line=_region(dot) if dot is not None else None,
         markings=[],
+        text_rotation_deg=0,
     )
 
 

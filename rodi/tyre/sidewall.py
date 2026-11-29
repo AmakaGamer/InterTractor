@@ -47,6 +47,7 @@ from rodi.tyre.validate import (
     dedupe_flags,
     merge_images,
     needs_reread,
+    prefer_upright,
     quality_problems,
 )
 from rodi.tyre.vlm_schema import PROMPT_VERSION, SidewallRead, load_prompt
@@ -54,6 +55,9 @@ from rodi.tyre.vlm_schema import PROMPT_VERSION, SidewallRead, load_prompt
 logger = logging.getLogger(__name__)
 
 MAX_REASON_CHARS = 200  # provider messages are cut to this before they reach a result
+UPRIGHT_MIN_DEG = (
+    20  # guess: below this slant the model reads the text as is (curved text is never exactly level)
+)
 
 
 @dataclass(frozen=True)
@@ -64,6 +68,7 @@ class ReadStrategy:
     reread: bool = True  # 2nd read on CLAHE views on doubt or to corroborate a parsed value
     always_reread: bool = False  # 2nd read even when the first found nothing and had no doubt
     tiebreak: bool = True  # 3rd read on sharpened views when reads 1 and 2 parse and conflict
+    upright: bool = False  # 2nd read on the photo turned by the first read's text_rotation_deg (D-028)
 
 
 # Variants compared in plan A-l2-sidewall step 6 (keep the names in sync with Settings.l2_read_strategy).
@@ -71,6 +76,7 @@ STRATEGIES: dict[str, ReadStrategy] = {
     "baseline": ReadStrategy(),
     "overview": ReadStrategy(first=ViewSet.OVERVIEW, reread=False, tiebreak=False),
     "overview_tiles": ReadStrategy(reread=False, tiebreak=False),
+    "overview_tiles_upright": ReadStrategy(reread=False, tiebreak=False, upright=True),
     "no_tiebreak": ReadStrategy(tiebreak=False),
     "verify_always": ReadStrategy(always_reread=True),
 }
@@ -89,6 +95,7 @@ class _ImageOutcome:
     service_failed: bool = False  # transport/provider error (not just an invalid answer)
     model_failed: bool = False  # any call of this image ended in LLM_FAILED/LLM_REFUSED
     models: list[str] = field(default_factory=list)  # model id that answered each successful call
+    text_rotation_deg: int | None = None  # the first read's estimate of the turn that makes the text upright
 
 
 def _short(exc: BaseException) -> str:
@@ -153,7 +160,14 @@ def _call(
     out.models.append(
         client.model_id
     )  # after the call: with provider fallback the answering model may change
+    if len(out.models) == 1:
+        out.text_rotation_deg = read.text_rotation_deg
     return decode_read(read, reference_date=reference_date)
+
+
+def _needs_upright(turn: int | None) -> bool:
+    """The first read says the text is turned by at least ``UPRIGHT_MIN_DEG`` (either way, any angle)."""
+    return turn is not None and abs(((turn + 180) % 360) - 180) >= UPRIGHT_MIN_DEG
 
 
 def _wants_second_read(first: ImageDecoding) -> bool:
@@ -180,6 +194,12 @@ def _read_image(
         return decoded
 
     first = take(strategy.first)
+    turn = out.text_rotation_deg
+    if strategy.upright and first is not None and not out.service_failed and _needs_upright(turn):
+        views = build_views(prepared, strategy.first, rotation_deg=float(turn or 0))
+        upright = _call(client, prompt, views, out, reference_date, seen)
+        out.decoding = prefer_upright(first, upright) if upright is not None else first
+        return
     wants = first is None or strategy.always_reread or _wants_second_read(first)
     if strategy.reread and not out.service_failed and wants:
         second = take(ViewSet.ENHANCED)

@@ -559,7 +559,14 @@ def _build_parser() -> argparse.ArgumentParser:
     p.add_argument(
         "--variant",
         default="baseline",
-        choices=("baseline", "overview", "overview_tiles", "no_tiebreak", "verify_always"),
+        choices=(
+            "baseline",
+            "overview",
+            "overview_tiles",
+            "overview_tiles_upright",
+            "no_tiebreak",
+            "verify_always",
+        ),
         help="L2 read strategy (rodi.tyre.sidewall.STRATEGIES); also the label of the logged row",
     )
     p.add_argument(
