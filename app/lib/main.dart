@@ -10,6 +10,7 @@ import 'src/report/sharer.dart';
 import 'src/l10n/strings.dart';
 import 'src/screens/capture_screen.dart';
 import 'src/screens/connection_screen.dart';
+import 'src/screens/diff_screen.dart';
 import 'src/screens/intake_screen.dart';
 import 'src/screens/report_screen.dart';
 import 'src/screens/review_screen.dart';
@@ -73,6 +74,9 @@ class _RodiVisionAppState extends State<RodiVisionApp> {
   final _navigator = GlobalKey<NavigatorState>();
   InspectionController? _controller;
   bool _opening = false;
+
+  /// Last finished inspection (session memory only): offered as the check-in to compare with.
+  String? _previousInspectionId;
 
   /// "Atendido por" remembered for this session only (memory, never stored).
   String? _receptionistName;
@@ -217,6 +221,7 @@ class _RodiVisionAppState extends State<RodiVisionApp> {
         controller: controller,
         onFinalize: () => _finalize(controller),
         onOpenIntake: () => _openIntake(controller),
+        onCompare: _compareCallback(controller),
       ),
     );
     if (replace) {
@@ -224,6 +229,24 @@ class _RodiVisionAppState extends State<RodiVisionApp> {
     } else {
       _nav.push(route);
     }
+  }
+
+  VoidCallback? _compareCallback(InspectionController controller) {
+    final previous = _previousInspectionId;
+    if (previous == null || previous == controller.inspectionId) return null;
+    return () {
+      final current = controller.inspectionId;
+      if (current == null) return;
+      _nav.push(
+        MaterialPageRoute<void>(
+          builder: (_) => DiffScreen(
+            api: controller.api,
+            checkOutId: current,
+            checkInId: previous,
+          ),
+        ),
+      );
+    };
   }
 
   /// "Finalizar": show the customer report first; "Nueva inspección" then returns to a fresh vehicle screen.
@@ -269,6 +292,7 @@ class _RodiVisionAppState extends State<RodiVisionApp> {
 
   /// Back to the start of the stack and ready for the next check-in.
   void _startNext(InspectionController controller) {
+    _previousInspectionId = controller.inspectionId ?? _previousInspectionId;
     _inProgress = false;
     unawaited(widget.clearStaged().catchError((Object _) {}));
     _nav.popUntil((route) => route.isFirst);

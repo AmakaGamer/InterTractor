@@ -54,9 +54,11 @@ from rodi.contracts import (
     TyreCodeResult,
     TyrePosition,
     Vehicle,
+    WalkaroundDiff,
     WalkaroundResult,
     updated,
 )
+from rodi.damage.diff import compare_walkarounds
 from rodi.services import Services
 
 logger = logging.getLogger(__name__)
@@ -354,6 +356,19 @@ async def upload_walkaround(
         fallback=fallback,
         apply=_apply_walkaround,
     )
+
+
+@router.get("/inspections/{inspection_id}/diff/{checkin_id}", response_model=WalkaroundDiff)
+async def walkaround_diff(request: Request, inspection_id: str, checkin_id: str) -> WalkaroundDiff:
+    """L5 extra: this inspection's walk-around (check-out) against an earlier one (check-in), D-021 rules."""
+    store = _store(request)
+    check_out = store.get(inspection_id).inspection.walkaround
+    check_in = store.get(checkin_id).inspection.walkaround
+    if inspection_id == checkin_id:
+        raise ApiProblem(422, "same_inspection", "Choose a different inspection to compare with")
+    if check_in is None or check_out is None:
+        raise ApiProblem(409, "no_walkaround", "Both inspections need a walk-around video result")
+    return compare_walkarounds(check_in, check_out)
 
 
 @router.get("/jobs/{job_id}", response_model=Job)

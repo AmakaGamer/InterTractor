@@ -336,6 +336,27 @@ abstract final class Strings {
     'Camina despacio a 1–2 m',
     'Coche entero en pantalla',
   ];
+  // Review: what to do next
+  static const nextFailed = 'Hay envíos fallidos: reinténtalos o introduce los datos a mano.';
+  static const nextProcessing = 'Procesando: puedes ir revisando lo que ya ha llegado.';
+  static const nextDone = 'Todo revisado: ya puedes finalizar y ver el informe.';
+
+  static String nextVerify(int n) => n == 1
+      ? 'Revisa el punto marcado en naranja: corrígelo o confírmalo con un toque.'
+      : 'Revisa los $n puntos marcados en naranja: corrígelos o confírmalos con un toque.';
+
+  // Check-in vs check-out (L5 extra)
+  static const diffOpen = 'Comparar con la inspección anterior';
+  static const diffTitle = 'Entrada vs salida';
+  static const diffSubtitle = 'Daños comparados con la vuelta al coche de la inspección anterior.';
+  static const diffNew = 'Nuevos desde la entrada';
+  static const diffMatched = 'Ya estaban en la entrada';
+  static const diffNotSeen = 'No vistos ahora';
+  static const diffNoneNew = 'Ningún daño nuevo detectado';
+  static const diffNotComparable =
+      'No se puede comparar: una de las dos vueltas no tiene un resultado válido.';
+  static const diffHint = 'Revisa cada daño nuevo con el cliente antes de entregar el coche.';
+  static const diffLoadFailed = 'No se ha podido cargar la comparación.';
   static const qualityRetake = 'Repetir foto';
   static const qualityKeep = 'Usar igualmente';
 

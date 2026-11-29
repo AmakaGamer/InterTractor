@@ -80,6 +80,9 @@ abstract interface class RodiApi {
   /// Intake sheet as data (GET /inspections/{id}/intake.json). 409 `no_walkaround` / `walkaround_unusable`.
   Future<IntakeView> getIntake(String inspectionId);
 
+  /// Check-out [inspectionId] against an earlier [checkInId] (GET /inspections/{id}/diff/{checkin}).
+  Future<WalkaroundDiff> getDiff(String inspectionId, String checkInId);
+
   /// Intake sheet PDF (GET /inspections/{id}/intake.pdf). Rejects anything that is not a PDF.
   Future<IntakePdf> getIntakePdf(String inspectionId);
 
@@ -271,6 +274,15 @@ class HttpRodiApi implements RodiApi {
   Future<IntakeView> getIntake(String inspectionId) async =>
       IntakeView.fromJson(
         await _json('GET', '/inspections/${_seg(inspectionId)}/intake.json'),
+      );
+
+  @override
+  Future<WalkaroundDiff> getDiff(String inspectionId, String checkInId) async =>
+      WalkaroundDiff.fromJson(
+        await _json(
+          'GET',
+          '/inspections/${_seg(inspectionId)}/diff/${_seg(checkInId)}',
+        ),
       );
 
   @override

@@ -7,6 +7,7 @@ import '../models/models.dart';
 import '../state/inspection_controller.dart';
 import '../state/queue_store.dart';
 import '../theme/rodi_theme.dart';
+import '../widgets/fade_swap.dart';
 import '../widgets/car_tyre_map.dart';
 import '../widgets/damage_tile.dart';
 import '../widgets/manual_entry_sheets.dart';
@@ -43,6 +44,7 @@ class ReviewScreen extends StatefulWidget {
     required this.controller,
     required this.onFinalize,
     this.onOpenIntake,
+    this.onCompare,
   });
 
   final InspectionController controller;
@@ -52,6 +54,9 @@ class ReviewScreen extends StatefulWidget {
 
   /// Shortcut to the intake sheet; shown once a usable walk-around result exists.
   final VoidCallback? onOpenIntake;
+
+  /// Opens the check-in vs check-out comparison; null hides the button.
+  final VoidCallback? onCompare;
 
   @override
   State<ReviewScreen> createState() => _ReviewScreenState();
@@ -246,6 +251,8 @@ class _ReviewScreenState extends State<ReviewScreen> {
                 failed: failed,
               ),
               const SizedBox(height: RodiSpace.m),
+              ReviewNextStep(failed: failed, inFlight: inFlight, toVerify: toVerify),
+              const SizedBox(height: RodiSpace.m),
               for (final t in tyres) ...[
                 TyreCard(
                   key: Key('tyre-${t.position.wire}'),
@@ -274,6 +281,18 @@ class _ReviewScreenState extends State<ReviewScreen> {
                     onPressed: widget.onOpenIntake,
                     icon: const Icon(Icons.assignment_outlined),
                     label: const Text(Strings.reviewOpenIntake),
+                  ),
+                ),
+              if (widget.onCompare != null &&
+                  inspection?.walkaround != null &&
+                  !inspection!.walkaround!.status.needsManualEntry)
+                Padding(
+                  padding: const EdgeInsets.only(top: RodiSpace.s),
+                  child: OutlinedButton.icon(
+                    key: const Key('openDiff'),
+                    onPressed: widget.onCompare,
+                    icon: const Icon(Icons.compare_arrows_rounded),
+                    label: const Text(Strings.diffOpen),
                   ),
                 ),
               const SizedBox(height: 80),
@@ -480,6 +499,53 @@ class _SummaryCard extends StatelessWidget {
                     ),
                 ],
               ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// One line that always says what to do next on the review screen (failed > processing > to check > done).
+class ReviewNextStep extends StatelessWidget {
+  const ReviewNextStep({
+    super.key,
+    required this.failed,
+    required this.inFlight,
+    required this.toVerify,
+  });
+
+  final int failed;
+  final int inFlight;
+  final int toVerify;
+
+  @override
+  Widget build(BuildContext context) {
+    final (icon, color, message) = failed > 0
+        ? (Icons.error_rounded, RodiColors.danger, Strings.nextFailed)
+        : inFlight > 0
+        ? (Icons.hourglass_top_rounded, RodiColors.unknown, Strings.nextProcessing)
+        : toVerify > 0
+        ? (Icons.touch_app_rounded, RodiColors.change, Strings.nextVerify(toVerify))
+        : (Icons.check_circle_rounded, RodiColors.ok, Strings.nextDone);
+    return FadeSwap(
+      value: message,
+      slide: const Offset(0, 0.2),
+      child: Container(
+        key: const Key('review-hint'),
+        padding: const EdgeInsets.all(RodiSpace.m),
+        decoration: BoxDecoration(
+          color: color.withValues(alpha: 0.1),
+          borderRadius: BorderRadius.circular(RodiRadius.m),
+          border: Border.all(color: color.withValues(alpha: 0.5)),
+        ),
+        child: Row(
+          children: [
+            Icon(icon, color: color),
+            const SizedBox(width: RodiSpace.m),
+            Expanded(
+              child: Text(message, style: Theme.of(context).textTheme.titleSmall),
             ),
           ],
         ),

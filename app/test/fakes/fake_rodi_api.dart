@@ -106,7 +106,7 @@ class FakeRodiApi implements RodiApi {
   @override
   Future<Inspection> getInspection(String inspectionId) async {
     await _enter('getInspection');
-    return inspection;
+    return otherInspections[inspectionId] ?? inspection;
   }
 
   @override
@@ -297,6 +297,20 @@ class FakeRodiApi implements RodiApi {
 
   /// One-shot error thrown by the next [putConformity] (e.g. 409 `sheet_changed`).
   ApiException? putConformityFailure;
+
+  /// Served by [getDiff]; null = 409 no_walkaround.
+  WalkaroundDiff? diff;
+  final Map<String, Inspection> otherInspections = {};
+
+  @override
+  Future<WalkaroundDiff> getDiff(String inspectionId, String checkInId) async {
+    await _enter('getDiff');
+    final d = diff;
+    if (d == null) {
+      throw const ApiException('Sin vídeo', code: 'no_walkaround', statusCode: 409);
+    }
+    return d;
+  }
 
   @override
   Future<IntakeView> getIntake(String inspectionId) async {
