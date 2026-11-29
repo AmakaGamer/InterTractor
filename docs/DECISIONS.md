@@ -276,3 +276,11 @@ Template:
 - **Impact:** new deps `fpdf2` (runtime), `pdfplumber` (dev), `share_plus` (Flutter). B: confirm the confidence
   bands when L3 is calibrated. A: L2 `low_confidence` sidewall values show as "por verificar" in the report.
 
+## D-024 · L2 default read strategy `overview_tiles` + DOT parser fixes from our sidewall photos
+- **When / who:** Sun 2026-11-29 · A
+- **Status:** active (measured with the OpenAI fallback only: Gemini quota exhausted; re-check on Gemini)
+- **Decision:** `Settings.l2_read_strategy` default `baseline` → `overview_tiles` (override: `RODI_L2_READ_STRATEGY`). DOT parser: a 4-digit group with an impossible week followed by another 4-digit group is not the date (`DOT 110UT 5504 0725` → 07/2025); commas separate DOT groups. A `dot_line` without the word DOT is decoded when it ends in a 4-digit date (bare date or TIN body), for clear and partial regions, with the existing repair confidence factor and `other` flag. L2 eval ignores `RADIAL`/`TUBELESS` in the markings metric.
+- **Why:** first labelled dataset (17 tyres, 60 photos, `data/own/sidewall/`). On the 12 dev tyres `overview_tiles` is best on 6/8 fields (width 77 %, load index 66 %, DOT year 56 %), 0 % confident-wrong, 1 call per photo vs 2.1 for baseline (`docs/experiments/l2.md`). The parser fixes recover DOTs the model read correctly (DOT year 33 → 56 %) with 0 % DOT hallucination; L1 held-out stays 100 %.
+- **Alternatives:** baseline/verify_always (worse, 2+ calls), overview (load index 41 %), no_tiebreak (worse everywhere); accepting any 4-digit number as a date without the DOT region (hallucination risk).
+- **Impact:** **All:** L2 reads cost half the calls. **C:** no API change; every L2 result is still `low_confidence` until the confidence calibration (next A task), so keep the manual confirmation step in the app.
+
