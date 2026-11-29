@@ -1,12 +1,12 @@
-"""Stage 7: Aggregator — orchestrates stages 1-6 to produce one TreadResult per tyre.
+"""Stage 7: Aggregator -- orchestrates stages 1-6 to produce one TreadResult per tyre.
 
 Entry point: :func:`measure_tread`.
 
-v1 scope (plan §2 "Hand-off notes"):
-  - Per-image: quality gate → preprocess → grooves → zone assignment.
-  - If a coin is detected AND sits inside a zoned groove slab → scale + depth.
-  - If no coin found for a zone → UNMEASURABLE + REFERENCE_NOT_FOUND.
-  - Any per-image exception → ERROR-status zone entry in meta; never raises out.
+v1 scope (plan section 2 "Hand-off notes"):
+  - Per-image: quality gate -> preprocess -> coin-first ROI (D-022) -> depth.
+  - Falls back to the global groove detector when no coin is detected.
+  - If no coin found for a zone -> UNMEASURABLE + REFERENCE_NOT_FOUND.
+  - Any per-image exception -> ERROR-status zone entry in meta; never raises out.
 """
 
 from __future__ import annotations
@@ -31,11 +31,12 @@ from rodi.contracts import (
 from rodi.errors import InputQualityError
 from rodi.tread.coin import detect_coins
 from rodi.tread.depth import estimate_depth
+from rodi.tread.groove_roi import groove_from_coin_roi
 from rodi.tread.grooves import find_grooves
 from rodi.tread.preprocess import preprocess
 from rodi.tread.quality import QualityReport, check_image
 from rodi.tread.scale import compute_scale
-from rodi.tread.types import CoinDetection, CoinSpec, DepthEstimate, Groove, Scale
+from rodi.tread.types import CoinDetection, CoinSpec, DepthEstimate, Groove, Preprocessed, Scale
 from rodi.tread.zones import assign_zones
 
 logger = logging.getLogger(__name__)
@@ -44,21 +45,35 @@ logger = logging.getLogger(__name__)
 _METHOD = "coin_reference_v1"
 
 # Confidence formula: confidence = clip(1 - u_mm / U_SCALE, 0.1, 0.99)
-# Source: plan §4. u=0 → 1.0; u=2 mm → 0.0; floor 0.1; ceiling 0.99.
+# Source: plan section 4. u=0 -> 1.0; u=2 mm -> 0.0; floor 0.1; ceiling 0.99.
 _U_SCALE_MM: float = 2.0
 _CONF_FLOOR: float = 0.1
 _CONF_CEIL: float = 0.99
 
 # Uncertainty threshold below which a measured zone is "OK" vs "LOW_CONFIDENCE".
-# Source: plan §5.
+# Source: plan section 5.
 _OK_U_THRESHOLD_MM: float = 0.5
 
-# How far a coin's x-centre can stray from a groove axis and still be assigned.
-# Source: plan §3 step 1 "within a rectangular slab around the groove axis".
-_COIN_GROOVE_SLAB_PX: float = 50.0
+# Floor for the slab width used when matching a coin to a groove axis (fallback path).
+# The effective slab is max(_COIN_GROOVE_SLAB_FLOOR_PX, _COIN_GROOVE_SLAB_FRAC * coin.a_px):
+# synthetic fixtures (a_px ~= 40) keep the 50-px behaviour; real 12 MP photos
+# (a_px ~= 220-300) get a slab of ~160-220 px, matching how far a coin can sit
+# off the groove axis once perspective and hand tilt are included.
+# Source: plan section 3 step 1 + D-021 (real-photo calibration on data/own/tread/coin_examples).
+_COIN_GROOVE_SLAB_FLOOR_PX: float = 50.0
+_COIN_GROOVE_SLAB_FRAC: float = 0.75
+
+# Minimum coin score to accept as a groove anchor in the coin-first path.
+# Source: D-022 -- scores on 17 real photos range 0.51-0.75; the real coin is
+# always above 0.5 but spurious hand/alloy-wheel circles also rank in that band,
+# so we trust the detector's score ordering (highest first) and take at most
+# two candidates per image (fewer than there are zones; the third is skipped).
+_COIN_MIN_SCORE: float = 0.2
+_MAX_COINS_PER_IMAGE: int = 2
 
 # ZoneDepth for an unmeasurable zone (helper to keep repetition low).
 _ZONES_ALL = (TreadZone.INNER, TreadZone.CENTRE, TreadZone.OUTER)
+_ZONES_LR: tuple[TreadZone, ...] = (TreadZone.INNER, TreadZone.CENTRE, TreadZone.OUTER)
 
 
 def _flag(code: FlagCode, message: str, field: str | None = None) -> Flag:
@@ -92,13 +107,13 @@ def _error_zone(zone: TreadZone, exc: Exception) -> ZoneDepth:
 
 
 def _confidence_from_u(u_mm: float) -> float:
-    """Map uncertainty to confidence per plan §4."""
+    """Map uncertainty to confidence per plan section 4."""
     conf = 1.0 - u_mm / _U_SCALE_MM
     return float(np.clip(conf, _CONF_FLOOR, _CONF_CEIL))
 
 
 def _zone_status(u_mm: float, flags: list[Flag]) -> Status:
-    """Determine OK vs LOW_CONFIDENCE for a measured zone per plan §5."""
+    """Determine OK vs LOW_CONFIDENCE for a measured zone per plan section 5."""
     non_blocking = {FlagCode.DIRTY, FlagCode.WET, FlagCode.NEAR_THRESHOLD, FlagCode.METHODS_DISAGREE}
     has_non_blocking = any(f.code in non_blocking for f in flags)
     if u_mm <= _OK_U_THRESHOLD_MM and not has_non_blocking:
@@ -128,16 +143,54 @@ def _find_coin_for_groove(
 ) -> CoinDetection | None:
     """Return the highest-scoring coin whose x-centre is within the groove slab.
 
+    Fallback helper for the global-groove path only. The coin-first path
+    (D-022) does not call this.
+
     Returns None if no coin candidate is close enough to the groove axis.
     """
     groove_x = (groove.axis_p1[0] + groove.axis_p2[0]) / 2.0
-    best: CoinDetection | None = None
     for coin in coins:  # already sorted best-score-first
-        cx = coin.ellipse.cx_px
-        if abs(cx - groove_x) <= _COIN_GROOVE_SLAB_PX:
-            best = coin
-            break  # list is score-sorted; take first match
-    return best
+        slab_px = max(_COIN_GROOVE_SLAB_FLOOR_PX, _COIN_GROOVE_SLAB_FRAC * coin.ellipse.a_px)
+        if abs(coin.ellipse.cx_px - groove_x) <= slab_px:
+            return coin
+    return None
+
+
+def _coin_zone(cx_px: float, image_width: int) -> TreadZone:
+    """Map an x-centre to inner/centre/outer by image thirds (zones.py rule)."""
+    third = image_width / 3.0
+    if cx_px < third:
+        return TreadZone.INNER
+    if cx_px < 2.0 * third:
+        return TreadZone.CENTRE
+    return TreadZone.OUTER
+
+
+def _select_coins_for_zones(
+    coins: list[CoinDetection],
+    image_width: int,
+) -> dict[TreadZone, CoinDetection]:
+    """Pick at most one coin per zone from the detected candidates.
+
+    Input ``coins`` is already sorted by score descending. Greedy left-to-right:
+    walk coins highest-score-first; each coin claims the zone its x-centre
+    falls into unless that zone is already taken. Coins with score below
+    ``_COIN_MIN_SCORE`` are skipped. At most ``_MAX_COINS_PER_IMAGE`` claims
+    are made (typical capture protocol: one coin per image; two tolerated).
+    """
+    out: dict[TreadZone, CoinDetection] = {}
+    claimed = 0
+    for coin in coins:
+        if claimed >= _MAX_COINS_PER_IMAGE:
+            break
+        if coin.score < _COIN_MIN_SCORE:
+            continue
+        zone = _coin_zone(coin.ellipse.cx_px, image_width)
+        if zone in out:
+            continue
+        out[zone] = coin
+        claimed += 1
+    return out
 
 
 # ---------------------------------------------------------------------------
@@ -145,49 +198,86 @@ def _find_coin_for_groove(
 # ---------------------------------------------------------------------------
 
 
+def _measure_from_coin(
+    pre: Preprocessed,
+    zone: TreadZone,
+    coin: CoinDetection,
+    coin_spec: CoinSpec,
+) -> ZoneDepth:
+    """Run coin-first ROI -> scale -> depth for one (zone, coin) pair.
+
+    Isolated so a single-coin failure never affects the other zones.
+    """
+    try:
+        groove = groove_from_coin_roi(pre, coin)
+        if groove is None:
+            return _unmeasurable_zone(
+                zone,
+                FlagCode.REFERENCE_NOT_FOUND,
+                "coin-first ROI could not find rib surface",
+            )
+        scale: Scale = compute_scale(coin, coin_spec)
+        depth_est: DepthEstimate = estimate_depth(
+            coin,
+            groove.rib_top_y_mean,
+            scale.mm_per_px,
+            coin_spec=coin_spec,
+        )
+        return _measured_zone(zone, depth_est)
+    except Exception as exc:
+        logger.exception("coin-first depth estimation failed for zone %s: %s", zone, exc)
+        return _error_zone(zone, exc)
+
+
 def _process_one_image(
     path: Path,
     coin_spec: CoinSpec,
 ) -> dict[TreadZone, ZoneDepth | None]:
-    """Run stages 1-5 on one pre-validated (non-blocking) image.
+    """Run stages 1-6 on one pre-validated (non-blocking) image.
+
+    Primary path (D-022): detect coins; for each accepted coin, build a
+    coin-first groove ROI, derive the scale, estimate the depth.
+
+    Fallback path: if no coin is detected, run the global groove detector and
+    emit UNMEASURABLE(REFERENCE_NOT_FOUND) per zone (we cannot measure depth
+    without a reference scale).
 
     Returns a dict mapping each zone to a ZoneDepth (measured, unmeasurable, or
     error) or None if the zone was simply absent from the image's groove map.
     The caller is responsible for the quality gate check before calling this.
     """
     pre = preprocess(path)
-    grooves = find_grooves(pre)
     image_width = pre.bgr.shape[1]
-    zone_map = assign_zones(grooves, image_width) if grooves else {}
     coins = detect_coins(pre.bgr, spec=coin_spec)
 
-    result: dict[TreadZone, ZoneDepth | None] = {}
+    # Coin-first path (primary) -- preferred whenever any coin was detected.
+    if coins:
+        zone_to_coin = _select_coins_for_zones(coins, image_width)
+        result: dict[TreadZone, ZoneDepth | None] = {}
+        for zone in _ZONES_ALL:
+            coin = zone_to_coin.get(zone)
+            if coin is None:
+                # No coin claimed this zone in this image. Leave as None; the
+                # aggregator may fill it from another image.
+                result[zone] = None
+                continue
+            result[zone] = _measure_from_coin(pre, zone, coin, coin_spec)
+        return result
 
+    # Fallback: no coin detected at all. Try the global groove detector to at
+    # least report which zones had a groove and emit REFERENCE_NOT_FOUND for them.
+    grooves = find_grooves(pre)
+    zone_map = assign_zones(grooves, image_width) if grooves else {}
+    result = {}
     for zone in _ZONES_ALL:
-        groove: Groove | None = zone_map.get(zone)
-        if groove is None:
-            # No groove assigned for this zone in this image.
+        if zone_map.get(zone) is None:
             result[zone] = None
-            continue
-
-        coin = _find_coin_for_groove(coins, groove)
-        if coin is None:
-            result[zone] = _unmeasurable_zone(zone, FlagCode.REFERENCE_NOT_FOUND, "no coin in groove slab")
-            continue
-
-        try:
-            scale: Scale = compute_scale(coin, coin_spec)
-            depth_est: DepthEstimate = estimate_depth(
-                coin,
-                groove.rib_top_y_mean,
-                scale.mm_per_px,
-                coin_spec=coin_spec,
+        else:
+            result[zone] = _unmeasurable_zone(
+                zone,
+                FlagCode.REFERENCE_NOT_FOUND,
+                "no coin detected in image",
             )
-            result[zone] = _measured_zone(zone, depth_est)
-        except Exception as exc:
-            logger.exception("depth estimation failed for zone %s: %s", zone, exc)
-            result[zone] = _error_zone(zone, exc)
-
     return result
 
 
@@ -199,7 +289,7 @@ _BLOCKING_FLAGS = {FlagCode.BLURRY, FlagCode.UNDEREXPOSED, FlagCode.OVEREXPOSED,
 
 
 def _gate_one(path: Path) -> tuple[QualityReport | None, list[Flag]]:
-    """Run the quality gate on one image. Decode failure → OBJECT_NOT_FOUND flag."""
+    """Run the quality gate on one image. Decode failure -> OBJECT_NOT_FOUND flag."""
     try:
         report = check_image(path)
     except InputQualityError as exc:
@@ -243,7 +333,7 @@ def measure_tread(
     position:
         Optional tyre position on the vehicle.
     coin_spec:
-        Physical coin specification (default: €1 nominal dimensions).
+        Physical coin specification (default: 1-euro nominal dimensions).
 
     Returns
     -------
@@ -298,13 +388,13 @@ def measure_tread(
         if report is None or not report.usable:
             blocking = [f for f in img_flags if f.code in _BLOCKING_FLAGS]
             if report is None:
-                # Decode failure — all zones get UNMEASURABLE for this image but
+                # Decode failure -- all zones get UNMEASURABLE for this image but
                 # don't overwrite a better result from another image.
                 for zone in _ZONES_ALL:
                     if zone_best[zone] is None:
                         zone_best[zone] = _unmeasurable_zone(zone, FlagCode.OBJECT_NOT_FOUND, path.name)
             else:
-                # Blocking quality flags — propagate first blocking flag per zone.
+                # Blocking quality flags -- propagate first blocking flag per zone.
                 for zone in _ZONES_ALL:
                     if zone_best[zone] is None or not zone_best[zone].measured:  # type: ignore[union-attr]
                         flag_code = blocking[0].code if blocking else FlagCode.OTHER
@@ -374,7 +464,7 @@ def measure_tread(
             source_files=source_files,
         )
 
-    # At least one zone is measured — build a full TreadResult.
+    # At least one zone is measured -- build a full TreadResult.
     # needs_verification: required when any zone is not OK or any zone is near threshold.
     needs_v = any(not z.measured or z.status is not Status.OK or z.near_threshold for z in final_zones)
 

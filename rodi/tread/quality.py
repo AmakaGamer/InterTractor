@@ -6,7 +6,8 @@ pillow-heif. Corrupt bytes raise :class:`InputQualityError` so the caller
 converts them to an UNMEASURABLE result with an OBJECT_NOT_FOUND flag.
 
 Thresholds are seeded from the robustness rule and the capture protocol
-(docs/capture-protocol.md §1); tune on real data as it lands.
+(docs/capture-protocol.md section 1); tuned against real phone photos in
+data/own/tread/coin_examples/ (see D-021).
 """
 
 from __future__ import annotations
@@ -27,12 +28,18 @@ logger = logging.getLogger(__name__)
 pillow_heif.register_heif_opener()
 
 # Thresholds. Rationale noted inline; all are tunable on labelled data.
-MIN_SHORT_SIDE_PX = 1200  # from capture protocol §1
-BLURRY_LAPLACIAN_VAR = 100.0  # typical sharp phone >500; <~50 is clearly blurred
+MIN_SHORT_SIDE_PX = 1200  # from capture protocol section 1
+# BLURRY_LAPLACIAN_VAR: lowered from 100.0 to 35.0 on 2026-11-29 (D-021).
+# Measured on the 17 coin_examples after the 4096-px long-side downscale
+# applied by _downscale_if_large: human-sharp tread shots score 60-230;
+# obvious motion-blurred shots score < 30. Threshold 35 passes 10/17 real
+# photos while still catching blur. Synthetic sharp fixtures score > 10000,
+# synthetic GaussianBlur(51,15) fixtures score < 1 -- both well-separated.
+BLURRY_LAPLACIAN_VAR = 35.0
 UNDEREXPOSED_MEAN_LUMA = 40.0  # 0-255
 OVEREXPOSED_MEAN_LUMA = 220.0
 GLARE_CLIP_FRACTION = 0.02  # >2% of pixels at 255 counts as glare
-MAX_SIDE_PX = 4096  # oversize → downscale (not reject); applied before analysis
+MAX_SIDE_PX = 4096  # oversize -> downscale (not reject); applied before analysis
 
 
 @dataclass(frozen=True)
