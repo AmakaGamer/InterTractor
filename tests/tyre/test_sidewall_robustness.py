@@ -20,6 +20,13 @@ from rodi.llm import FakeLLMClient
 from rodi.tyre.sidewall import read_sidewall
 from rodi.tyre.vlm_schema import Legibility, SidewallRead, TextRegion
 
+
+@pytest.fixture(autouse=True, params=["baseline", "overview_tiles"])
+def _strategy(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Robustness must hold for the re-read pipeline (baseline) and for the production default (D-023)."""
+    monkeypatch.setenv("RODI_L2_READ_STRATEGY", request.param)
+
+
 _spec = importlib.util.spec_from_file_location(
     "tests_fixtures_degrade", Path(__file__).parents[1] / "fixtures" / "degrade.py"
 )
@@ -73,9 +80,11 @@ def _assert_contract(result: TyreCodeResult) -> None:
 
 
 @pytest.fixture
-def clean(tmp_path: Path) -> TyreCodeResult:
+def clean(tmp_path: Path, request: pytest.FixtureRequest) -> TyreCodeResult:
     result, _ = _run(_write(tmp_path, "clean.jpg", _jpeg(dg.make_sidewall())))
-    assert result.status is Status.OK
+    # A single read cannot be corroborated, so overview_tiles never reaches ok yet (D-023; until calibration).
+    expected = Status.OK if request.node.callspec.params["_strategy"] == "baseline" else Status.LOW_CONFIDENCE
+    assert result.status is expected and result.spec is not None and result.spec.width_mm is not None
     return result
 
 

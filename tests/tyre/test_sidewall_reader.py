@@ -25,6 +25,13 @@ from rodi.tyre.sidewall import read_sidewall
 from rodi.tyre.validate import MAX_READS
 from rodi.tyre.vlm_schema import PROMPT_VERSION, ImageProblem, Legibility, SidewallRead, TextRegion
 
+
+@pytest.fixture(autouse=True)
+def _baseline_strategy(monkeypatch: pytest.MonkeyPatch) -> None:
+    """These tests cover the re-read/tie-break pipeline, which only the ``baseline`` strategy runs (D-023)."""
+    monkeypatch.setenv("RODI_L2_READ_STRATEGY", "baseline")
+
+
 _spec = importlib.util.spec_from_file_location(
     "tests_fixtures_degrade", Path(__file__).parents[1] / "fixtures" / "degrade.py"
 )
