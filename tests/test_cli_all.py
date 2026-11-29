@@ -179,7 +179,7 @@ def test_all_labels_error_is_written_to_score_json_and_stderr(
 def test_zoned_tyre_folder_is_one_tyre_with_its_three_photos(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """D-043: ``l3/RL/inner.png|centre.png|outer.png`` -> one element ``RL`` that matches its labels."""
+    """D-044: ``l3/RL/inner.png|centre.png|outer.png`` -> one element ``RL`` that matches its labels."""
     code, out, _ = run_all(capsys, FIXTURE, tmp_path, "--mock")
     l3 = {d["element_id"]: d for d in map(json.loads, out.splitlines()) if d["level"] == 3}
     assert code == 0 and sorted(l3) == ["FL", "FR", "RL"]

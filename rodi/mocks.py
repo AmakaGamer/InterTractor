@@ -142,7 +142,7 @@ def measure_tread(
 ) -> TreadResult:
     """Mock L3: base depth 1.2-7.9 mm from the hash, small per-zone offsets; "bad" ids -> unmeasurable.
 
-    ``zones`` (D-043) is accepted and ignored: the mock always fills all three zones.
+    ``zones`` (D-044) is accepted and ignored: the mock always fills all three zones.
     """
     del zones  # protocol argument only
     if _forced_failure(element_id):

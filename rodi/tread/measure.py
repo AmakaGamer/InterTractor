@@ -386,7 +386,7 @@ def _aggregate_flags(flags_per_image: list[list[Flag]]) -> list[Flag]:
 
 
 # ---------------------------------------------------------------------------
-# Per-photo zone tags (D-043)
+# Per-photo zone tags (D-044)
 # ---------------------------------------------------------------------------
 
 # Message on a zone whose coin was assigned from its position in the frame

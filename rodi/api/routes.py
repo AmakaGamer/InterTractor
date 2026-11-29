@@ -236,7 +236,7 @@ async def get_inspection(request: Request, inspection_id: str) -> Inspection:
 
 
 def _tread_zones(zone_tags: list[str] | None) -> list[TreadZone | None] | None:
-    """D-043: the optional ``zones`` form field, one per file -> zones; an unknown value is None, never a 422.
+    """D-044: the optional ``zones`` form field, one per file -> zones; an unknown value is None, never a 422.
 
     None when no value names a zone, so measurers without the argument keep working. A list whose length differs
     from the files is passed on as is: L3 ignores it and flags the result.
@@ -335,7 +335,7 @@ async def upload_tread(
     files: Annotated[list[UploadFile] | None, File()] = None,
     zones: Annotated[list[str] | None, Form()] = None,
 ) -> Job:
-    """1-3 tread photos; optional ``zones`` (repeated, same order as ``files``): inner | centre | outer (D-043)."""
+    """1-3 tread photos; optional ``zones`` (repeated, same order as ``files``): inner | centre | outer (D-044)."""
     return await _tyre_upload(
         request, background, inspection_id, position, files or [], "tread", zone_tags=zones
     )

@@ -325,7 +325,7 @@ def test_artifact_refs_cannot_escape_the_artifact_root(ref: str) -> None:
 
 
 def test_tread_measurer_accepts_optional_zones_d043() -> None:
-    """D-043 is additive: the old call and the call with one zone per photo give a valid, equal mock result."""
+    """D-044 is additive: the old call and the call with one zone per photo give a valid, equal mock result."""
     from rodi.contracts import TreadZone
 
     photos = [Path("FL_inner.jpg"), Path("FL_2.jpg")]

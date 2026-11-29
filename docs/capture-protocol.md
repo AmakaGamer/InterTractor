@@ -1,6 +1,6 @@
 # Tread capture protocol — v0.2
 
-> v0.2 (2026-11-29, D-043): face-on €2 coin, **one photo per zone**, each photo tagged with its zone.
+> v0.2 (2026-11-29, D-044): face-on €2 coin, **one photo per zone**, each photo tagged with its zone.
 > Replaces the ~30° tilt / rim-band model of v0.1 (D-033's capture part; its coin-first ROI stays).
 > Measured so far on 2 tyres / 6 zones only (`docs/experiments/l3.md`); revise after more labelled tyres.
 

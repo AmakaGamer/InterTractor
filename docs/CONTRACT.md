@@ -25,7 +25,7 @@ serves the mock (`services.mocked` lists which). **You never wait for another sl
 |---|---|---|---|
 | `rodi.tyre.parse_tyre_code(text, *, element_id)` | A | code text | `TyreCodeResult(level=1)` |
 | `rodi.tyre.read_sidewall(images, *, element_id, position=None)` | A | 1+ sidewall photos | `TyreCodeResult(level=2)` |
-| `rodi.tread.measure_tread(images, *, element_id, position=None, zones=None)` | B | 1–3 tread photos of one tyre; `zones` = one `TreadZone \| None` per photo (D-043) | `TreadResult` |
+| `rodi.tread.measure_tread(images, *, element_id, position=None, zones=None)` | B | 1–3 tread photos of one tyre; `zones` = one `TreadZone \| None` per photo (D-044) | `TreadResult` |
 | `rodi.damage.analyse_walkaround(video, *, element_id, kind=check_in)` | A | 360° video | `WalkaroundResult` |
 
 `images` are `Path`s of files already on disk (the API saves uploads to `data/uploads/` first).
@@ -96,7 +96,7 @@ python -m rodi.cli schema                                # refresh docs/schema/ 
 Nested folders join the path (`set/car1/FL/` → `car1_FL`); duplicate ids get `_2`, `_3`. A folder named like its
 photos' prefix is not doubled (`FL/FL_inner.jpg` → `FL`).
 
-**L3 zone of each photo (D-043):** the last `_`/`-` token of the file name, with the `labels.csv` zone spellings
+**L3 zone of each photo (D-044):** the last `_`/`-` token of the file name, with the `labels.csv` zone spellings
 (`inner.jpg`, `FL_centre.jpg`, `FL-out.png` → inner/centre/outer; `FL_1.jpg` → none). When at least one photo of a
 tyre is tagged, the CLI passes `zones=[...]` (one per photo, `None` for untagged ones) to `measure_tread`; otherwise
 it calls without `zones` and L3 guesses the zone from the coin's position (reported `low_confidence`).
@@ -125,7 +125,7 @@ matched case-insensitively without extension; blank-cell rules in `tests/fixture
 | POST | `/inspections` | `{vehicle?, kind?, notes?}` → 201 `Inspection` (FL, FR, RL, RR seeded, always sorted) |
 | GET | `/inspections/{id}` | → `Inspection` |
 | POST | `/inspections/{id}/tyres/{position}/sidewall` | multipart `files` 1–3 images (jpeg/png; HEIC → 415) → 202 `Job` |
-| POST | `/inspections/{id}/tyres/{position}/tread` | multipart `files` 1–3 images, optional repeated `zones` (`inner\|centre\|outer`, same order as `files`, D-043; unknown → ignored, never 422) → 202 `Job` |
+| POST | `/inspections/{id}/tyres/{position}/tread` | multipart `files` 1–3 images, optional repeated `zones` (`inner\|centre\|outer`, same order as `files`, D-044; unknown → ignored, never 422) → 202 `Job` |
 | POST | `/inspections/{id}/walkaround` | multipart `file` 1 video (mp4/mov) → 202 `Job` |
 | GET | `/jobs/{job_id}` | → `Job` (`result` discriminated by `level`; `error.code=superseded` on DONE = re-GET the inspection) |
 | POST | `/tyre-codes` | `{text, inspection_id?, position?}` → `TyreCodeResult` (L1, sync; stored in the sidewall slot only if ok/low_confidence) |

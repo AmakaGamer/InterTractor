@@ -173,7 +173,7 @@ def _prefix_groups(files: Sequence[Path]) -> dict[str, list[Path]]:
 
 
 def tread_zone_of(path: Path) -> TreadZone | None:
-    """Groove a tread photo shows, from its name (D-043): ``inner.jpg``, ``FL_centre.jpg``, ``FL-out.png``; else None.
+    """Groove a tread photo shows, from its name (D-044): ``inner.jpg``, ``FL_centre.jpg``, ``FL-out.png``; else None.
 
     Same spellings as the ``zone`` column of ``labels.csv`` (``scoring.ZONE_ALIASES``).
     """
@@ -283,7 +283,7 @@ def run_element(
                 return services.measure_tread(
                     el.files, element_id=el.element_id, position=position, zones=zones
                 )
-            # Untagged photos: call without ``zones`` so measurers predating D-043 still work.
+            # Untagged photos: call without ``zones`` so measurers predating D-044 still work.
             return services.measure_tread(el.files, element_id=el.element_id, position=position)
         return services.analyse_walkaround(el.files[0], element_id=el.element_id, kind=kind)
     except Exception as exc:

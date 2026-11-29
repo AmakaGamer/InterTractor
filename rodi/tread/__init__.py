@@ -32,7 +32,7 @@ def measure_tread(
         position: Optional tyre position on the vehicle.
         zone_hint: If set, the capture flow's known target zone; coins are
             assigned to this zone instead of the image-thirds heuristic.
-        zones: One zone per image, parallel to ``images`` (D-043); wins over
+        zones: One zone per image, parallel to ``images`` (D-044); wins over
             ``zone_hint`` and the filename suffix. Wrong length -> ignored with a flag.
 
     Returns:

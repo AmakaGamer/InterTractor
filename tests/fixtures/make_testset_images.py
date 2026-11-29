@@ -13,7 +13,7 @@ IMAGES = (
     "l2/sidewall_b.png",
     "l3/FL/1.png",
     "l3/FR/1.png",
-    # D-043: one photo per groove, zone in the file name
+    # D-044: one photo per groove, zone in the file name
     "l3/RL/inner.png",
     "l3/RL/centre.png",
     "l3/RL/outer.png",

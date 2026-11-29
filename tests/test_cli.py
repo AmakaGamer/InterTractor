@@ -342,7 +342,7 @@ def test_missing_path_among_existing_inputs_is_an_error_row_and_exit_0(
     assert by_id["real"]["status"] != "error"
 
 
-# --- D-043: zone of each tread photo -------------------------------------------------
+# --- D-044: zone of each tread photo -------------------------------------------------
 
 
 @pytest.mark.parametrize(
@@ -396,7 +396,7 @@ def test_level3_passes_one_zone_per_tagged_photo(
 def test_level3_untagged_photos_are_called_without_zones(
     tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Measurers predating D-043 have no ``zones`` argument: untagged tyres must not send it."""
+    """Measurers predating D-044 have no ``zones`` argument: untagged tyres must not send it."""
     calls = _recording_services(monkeypatch)
     run_cli(["3", str(touch(tmp_path / "FL_1.jpg"))], capsys)
     assert "zones" not in calls[0]

@@ -140,7 +140,7 @@ def _assign_fewer_than_three(grooves: list[Groove], image_width: int) -> dict[Tr
 
 
 # ---------------------------------------------------------------------------
-# Zone tags supplied by the caller (D-043): per-photo zone, filename suffix
+# Zone tags supplied by the caller (D-044): per-photo zone, filename suffix
 # ---------------------------------------------------------------------------
 
 # Accepted spellings: the ``labels.csv`` zone spellings (``rodi.scoring.ZONE_ALIASES``), which the CLI also uses

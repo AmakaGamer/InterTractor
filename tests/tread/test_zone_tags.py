@@ -1,4 +1,4 @@
-"""Per-photo zone tags for L3 (D-043): ``zones=`` kwarg, filename suffix, image-thirds guess."""
+"""Per-photo zone tags for L3 (D-044): ``zones=`` kwarg, filename suffix, image-thirds guess."""
 
 from __future__ import annotations
 
@@ -186,7 +186,7 @@ def test_zones_with_unreadable_photo_never_raises(tmp_path: Path, fake_pipeline:
 
 
 def test_public_entry_point_forwards_zones(tmp_path: Path, fake_pipeline: list) -> None:
-    """``rodi.tread.measure_tread`` is what the CLI/API registry calls: it must pass ``zones`` through (D-043)."""
+    """``rodi.tread.measure_tread`` is what the CLI/API registry calls: it must pass ``zones`` through (D-044)."""
     from rodi.tread import measure_tread as public_measure_tread
 
     paths = _photos(tmp_path, "a.jpg", "b.jpg")
