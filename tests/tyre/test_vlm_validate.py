@@ -404,3 +404,22 @@ def test_partial_bare_date_is_repaired_with_lower_confidence_than_clear() -> Non
 def test_unreadable_bare_date_is_never_repaired() -> None:
     res = result([dec(size=None, dot=region("0125", Legibility.UNREADABLE, 0.7))])
     assert res.spec is None or res.spec.dot is None
+
+
+def test_two_agreeing_photos_outvote_one_weak_conflicting_photo() -> None:
+    good = dec(size=region(SIZE, confidence=0.9), dot=None)
+    far = dec(size=region("205/65 R16 91V", Legibility.PARTIAL, 0.4), dot=None)
+    res = result([good], [good], [far], names=["a.jpg", "b.jpg", "far.jpg"])
+    assert res.spec is not None and (res.spec.width_mm, res.spec.aspect_ratio) == (205, 55)
+    assert FlagCode.READS_DISAGREE in codes(res)
+    assert res.status is not Status.OK  # a disagreement is never silently ok
+    clean = result([good], [good], names=["a.jpg", "b.jpg"])
+    assert res.field_confidence["width_mm"] < clean.field_confidence["width_mm"]
+
+
+def test_close_call_between_photos_still_gives_no_size() -> None:
+    a = dec(size=region(SIZE, confidence=0.8), dot=None)
+    b = dec(size=region("225/45 R17 94W", confidence=0.6), dot=None)
+    res = result([a], [b], names=["a.jpg", "b.jpg"])
+    assert res.spec is None or res.spec.width_mm is None
+    assert FlagCode.READS_DISAGREE in codes(res)
