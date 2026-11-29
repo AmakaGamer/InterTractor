@@ -32,6 +32,7 @@ class ReportScreen extends StatefulWidget {
     required this.api,
     required this.inspectionId,
     required this.onNewInspection,
+    this.onOpenIntake,
     this.sharer = const SharePlusSharer(),
     this.stagePdf = stagePdfInTemp,
   });
@@ -41,6 +42,9 @@ class ReportScreen extends StatefulWidget {
 
   /// "Nueva inspección": back to the vehicle screen.
   final VoidCallback onNewInspection;
+
+  /// Opens the intake sheet and signature; null hides the card.
+  final VoidCallback? onOpenIntake;
   final Sharer sharer;
   final PdfStager stagePdf;
 
@@ -196,6 +200,21 @@ class _ReportScreenState extends State<ReportScreen> {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
+          if (widget.onOpenIntake != null) ...[
+            Card(
+              key: const Key('intakeCard'),
+              margin: EdgeInsets.zero,
+              child: ListTile(
+                leading: const Icon(Icons.assignment_outlined),
+                title: const Text(Strings.intakeEntryCard),
+                subtitle: const Text(Strings.intakeEntryHint),
+                trailing: const Icon(Icons.chevron_right),
+                minVerticalPadding: 12,
+                onTap: widget.onOpenIntake,
+              ),
+            ),
+            const SizedBox(height: 8),
+          ],
           FilledButton.icon(
             key: const Key('sharePdf'),
             onPressed: _sharing ? null : _share,

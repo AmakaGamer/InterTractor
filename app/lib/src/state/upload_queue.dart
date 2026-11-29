@@ -257,6 +257,10 @@ class UploadQueue extends ChangeNotifier {
     return completer.future;
   }
 
+  /// Completes once every manifest write requested so far is on disk (or has failed and been logged).
+  /// After [dispose] no new write is requested, so `dispose(); await flush();` leaves the disk settled.
+  Future<void> flush() => _saveChain;
+
   @override
   void dispose() {
     if (_disposed) return;
@@ -373,7 +377,7 @@ class UploadQueue extends ChangeNotifier {
           name: 'rodi.queue',
           stackTrace: st,
         );
-        _fail(item, 'internal', e.toString());
+        await _fail(item, 'internal', e.toString());
       } finally {
         _running--;
         _pump();
@@ -404,7 +408,7 @@ class UploadQueue extends ChangeNotifier {
           await Future<void>.delayed(backoff[item.attempts - 1]);
           continue;
         }
-        _fail(item, e.code ?? 'error', e.message);
+        await _fail(item, e.code ?? 'error', e.message);
         return;
       }
     }
@@ -470,7 +474,7 @@ class UploadQueue extends ChangeNotifier {
     final clock = Stopwatch()..start();
     while (!_disposed && _items.contains(item)) {
       if (clock.elapsed >= timeout) {
-        _fail(item, 'timeout', Strings.jobTimeout);
+        await _fail(item, 'timeout', Strings.jobTimeout);
         return;
       }
       await Future<void>.delayed(pollInterval);
@@ -481,7 +485,7 @@ class UploadQueue extends ChangeNotifier {
         errors = 0;
       } on ApiException catch (e) {
         if (e.retryable && ++errors < maxPollErrors) continue;
-        _fail(item, e.code ?? 'error', e.message);
+        await _fail(item, e.code ?? 'error', e.message);
         return;
       }
       if (job.isSuperseded) {
@@ -496,7 +500,7 @@ class UploadQueue extends ChangeNotifier {
           await _complete(item);
           return;
         case JobState.failed:
-          _fail(
+          await _fail(
             item,
             job.error?.code ?? 'job_failed',
             job.error?.message ?? 'processing failed',
@@ -504,7 +508,7 @@ class UploadQueue extends ChangeNotifier {
           return;
         case JobState.unknown:
           if (++unknownPolls >= maxUnknownPolls) {
-            _fail(item, 'job_unknown', Strings.jobUnknown);
+            await _fail(item, 'job_unknown', Strings.jobUnknown);
             return;
           }
           item.progress = job.progress;
@@ -545,11 +549,15 @@ class UploadQueue extends ChangeNotifier {
     _changed();
   }
 
-  void _fail(QueueItem item, String code, String message) {
+  /// Marks [item] failed; the returned future completes once that state is on disk. Callers inside a
+  /// queue task await it, so the task (and therefore [idle]) never ends with a manifest write still pending.
+  Future<void> _fail(QueueItem item, String code, String message) {
     item.state = UploadState.failed;
     item.errorCode = code;
     item.errorMessage = message;
-    _persist();
+    // Snapshot taken now, before listeners can mutate anything.
+    final saved = _persist();
     _changed();
+    return saved;
   }
 }

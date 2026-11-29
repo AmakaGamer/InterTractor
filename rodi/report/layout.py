@@ -701,3 +701,134 @@ def draw_footer(pdf: FPDF, *, note: str, meta_line: str, auto_line: str) -> None
 def footer_top_mm() -> float:
     """y of the footer's top edge."""
     return PAGE_H_MM - MARGIN_MM - FOOTER_H_MM
+
+
+# ---- L5 intake-sheet primitives (damage pins, rings, checkboxes, contained images) --------------------
+PIN_DIAMETER_MM = 5.0
+PIN_RED: Rgb = BANNER_RED
+_PIN_FONT_PT = 8.0
+_PIN_FONT_WIDE_PT = 6.0  # three-digit numbers
+_RING_LINE_MM = 0.9
+_IMAGE_BACKING: Rgb = (232, 232, 232)
+
+
+def draw_pin(
+    pdf: FPDF, x_mm: float, y_mm: float, number: int | None, solid: bool, diameter_mm: float = PIN_DIAMETER_MM
+) -> None:
+    """Numbered pin centred at (x_mm, y_mm): solid red disc + white number, or white disc + red ring + red number.
+
+    Fill versus ring (not only colour) tells the two states apart, also in greyscale. ``number=None`` draws
+    just the marker (legend, table).
+    """
+    left, top = x_mm - diameter_mm / 2, y_mm - diameter_mm / 2
+    pdf.set_draw_color(*PIN_RED)
+    pdf.set_line_width(0.3 if solid else 0.7)
+    pdf.set_fill_color(*(PIN_RED if solid else WHITE))
+    pdf.ellipse(left, top, diameter_mm, diameter_mm, style="DF")
+    if number is None:
+        return
+    size_pt = _PIN_FONT_PT if number < 100 else _PIN_FONT_WIDE_PT
+    put_text(
+        pdf,
+        left,
+        y_mm - line_height_mm(size_pt) / 2,
+        str(number),
+        size_pt=size_pt,
+        width_mm=diameter_mm,
+        bold=True,
+        color=WHITE if solid else PIN_RED,
+        align="C",
+    )
+
+
+def draw_ring(
+    pdf: FPDF,
+    cx_mm: float,
+    cy_mm: float,
+    radius_mm: float,
+    number: int | None = None,
+    bounds_mm: tuple[float, float, float, float] | None = None,
+) -> None:
+    """Red ring (no fill) around a damage, with a small numbered badge at its upper-left, kept inside ``bounds_mm``."""
+    pdf.set_draw_color(*PIN_RED)
+    pdf.set_line_width(_RING_LINE_MM)
+    pdf.ellipse(cx_mm - radius_mm, cy_mm - radius_mm, 2 * radius_mm, 2 * radius_mm, style="D")
+    if number is None:
+        return
+    offset = radius_mm * 0.7071
+    bx, by = cx_mm - offset, cy_mm - offset
+    if bounds_mm is not None:
+        half = PIN_DIAMETER_MM / 2
+        x0, y0, w, h = bounds_mm
+        bx = min(max(bx, x0 + half), x0 + w - half)
+        by = min(max(by, y0 + half), y0 + h - half)
+    draw_pin(pdf, bx, by, number, solid=True)
+
+
+def draw_checkbox(pdf: FPDF, x_mm: float, y_mm: float, size_mm: float, checked: bool) -> None:
+    """Square box with a vector tick (no font glyph needed)."""
+    pdf.set_draw_color(*INK)
+    pdf.set_line_width(0.4)
+    pdf.set_fill_color(*WHITE)
+    pdf.rect(x_mm, y_mm, size_mm, size_mm, style="DF")
+    if checked:
+        pdf.set_line_width(0.7)
+        pdf.line(x_mm + size_mm * 0.2, y_mm + size_mm * 0.55, x_mm + size_mm * 0.42, y_mm + size_mm * 0.78)
+        pdf.line(x_mm + size_mm * 0.42, y_mm + size_mm * 0.78, x_mm + size_mm * 0.82, y_mm + size_mm * 0.22)
+
+
+def draw_car_labels(
+    pdf: FPDF, x_mm: float, y_mm: float, *, front: str, rear: str, left: str, right: str
+) -> None:
+    """Orientation words around the car diagram placed at (x_mm, y_mm); text arrives already localised."""
+    bx, by, bw, bh = _BODY
+    mid_x = x_mm + bx + bw / 2
+    label_h = line_height_mm(7)
+    put_text(pdf, mid_x - 10, y_mm - 0.2, front, size_pt=7, width_mm=20, bold=True, color=MUTED, align="C")
+    put_text(
+        pdf, mid_x - 10, y_mm + by + bh + 0.2, rear, size_pt=7, width_mm=20, bold=True, color=MUTED, align="C"
+    )
+    mid_y = y_mm + by + bh / 2 - label_h / 2
+    put_text(pdf, x_mm + 2, mid_y, left, size_pt=7, width_mm=14, bold=True, color=MUTED)
+    put_text(
+        pdf, x_mm + CAR_W_MM - 16, mid_y, right, size_pt=7, width_mm=14, bold=True, color=MUTED, align="R"
+    )
+
+
+def fit_image_box(
+    pdf: FPDF,
+    image: bytes | None,
+    size_px: tuple[int, int] | None,
+    x_mm: float,
+    y_mm: float,
+    w_mm: float,
+    h_mm: float,
+    *,
+    placeholder: str,
+    backing: Rgb = _IMAGE_BACKING,
+) -> tuple[float, float, float, float]:
+    """Contain-fit ``image`` (already validated JPEG/PNG bytes) in a box filled with ``backing`` (grey for photos).
+
+    Without a usable image the box shows ``placeholder`` and the whole box is returned.
+    """
+    pdf.set_fill_color(*backing)
+    pdf.set_draw_color(*RULE)
+    pdf.set_line_width(0.2)
+    pdf.rect(x_mm, y_mm, w_mm, h_mm, style="DF")
+    if image is None or size_px is None or size_px[0] <= 0 or size_px[1] <= 0:
+        paragraph(
+            pdf,
+            x_mm + 2,
+            y_mm + h_mm / 2 - line_height_mm(8),
+            w_mm - 4,
+            placeholder,
+            size_pt=8,
+            max_lines=2,
+            color=MUTED,
+        )
+        return x_mm, y_mm, w_mm, h_mm
+    scale = min(w_mm / size_px[0], h_mm / size_px[1])
+    draw_w, draw_h = size_px[0] * scale, size_px[1] * scale
+    left, top = x_mm + (w_mm - draw_w) / 2, y_mm + (h_mm - draw_h) / 2
+    pdf.image(io.BytesIO(image), x=left, y=top, w=draw_w, h=draw_h)
+    return left, top, draw_w, draw_h
