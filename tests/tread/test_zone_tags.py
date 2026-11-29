@@ -1,4 +1,4 @@
-"""Per-photo zone tags for L3 (D-039 draft): ``zones=`` kwarg, filename suffix, image-thirds guess."""
+"""Per-photo zone tags for L3 (D-043): ``zones=`` kwarg, filename suffix, image-thirds guess."""
 
 from __future__ import annotations
 
@@ -87,7 +87,8 @@ def test_parse_zone_accepts_known_spellings_only(raw: object, expected: TreadZon
         ("front_left-outer.jpg", TreadZone.OUTER),
         ("FL_1.jpg", None),
         ("FL_a.jpg", None),
-        ("inner.jpg", None),  # no separator: the whole stem is the tyre id
+        ("inner.jpg", TreadZone.INNER),  # canonical test-set layout l3/<tyre>/inner.jpg
+        ("Exterior.JPG", TreadZone.OUTER),
         ("tyre_inner_02.jpg", None),  # zone must be the last token
     ],
 )
@@ -168,3 +169,21 @@ def test_zones_with_unreadable_photo_never_raises(tmp_path: Path, fake_pipeline:
     zones = _by_zone(result)
     assert zones[TreadZone.INNER].depth_mm == 2.0
     assert not zones[TreadZone.CENTRE].measured
+
+
+def test_public_entry_point_forwards_zones(tmp_path: Path, fake_pipeline: list) -> None:
+    """``rodi.tread.measure_tread`` is what the CLI/API registry calls: it must pass ``zones`` through (D-043)."""
+    from rodi.tread import measure_tread as public_measure_tread
+
+    paths = _photos(tmp_path, "a.jpg", "b.jpg")
+    result = public_measure_tread(paths, element_id="t", zones=[TreadZone.OUTER, TreadZone.INNER])
+    assert [h for _, h, _ in fake_pipeline] == [TreadZone.OUTER, TreadZone.INNER]
+    assert _by_zone(result)[TreadZone.OUTER].depth_mm == 2.0
+
+
+def test_registry_measurer_accepts_zones() -> None:
+    """The real L3 behind ``get_services`` takes the contract's ``zones`` argument (no TypeError)."""
+    from rodi.services import get_services
+
+    result = get_services(use_mocks=False).measure_tread([], element_id="t", zones=[])
+    assert result.status is Status.UNMEASURABLE
