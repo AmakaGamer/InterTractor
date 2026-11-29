@@ -50,11 +50,14 @@ testset/
   l1/labels.csv           id,width_mm,aspect_ratio,construction,rim_in,load_index,speed_symbol,markings,dot_week,dot_year
   l2/<id>.jpg|png         one sidewall photo per tyre (id = file name without extension)
   l2/labels.csv           same columns as l1/labels.csv
-  l3/<tyre_id>/*.jpg      1–3 tread photos of one tyre, taken as in docs/capture-protocol.md
+  l3/<tyre_id>/inner.jpg  one tread photo per groove: inner.jpg, centre.jpg, outer.jpg (docs/capture-protocol.md)
   l3/labels.csv           tyre_id,zone,depth_mm          (zone = inner | centre | outer, gauge reading in mm)
   l5/<id>.mp4             one 360° walk-around per vehicle
   l5/<id>.txt             optional reference intake list (same format as RODI's sample .txt files)
 ```
+L3 photos are matched to their groove by file name (`inner`, `centre`, `outer`, also `<tyre_id>_inner.jpg` and
+the `labels.csv` spellings such as `center`, `mid`, `out`). Untagged photos (`1.jpg`) still run, but L3 then guesses
+the zone from where the coin sits and reports it `low_confidence` (D-043).
 Output:
 - **stdout**: one JSON object per element (JSON Lines), sorted keys.
 - `results/lN/<id>.json`: the full result per element (schema in `docs/schema/`, guide in `docs/CONTRACT.md`).
