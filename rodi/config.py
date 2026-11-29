@@ -28,6 +28,12 @@ class Settings(BaseSettings):
     l5_verify_mode: Literal["veto", "promote_only"] = "promote_only"  # E2: tune F1 0.08 -> 0.42
     # E3b: one extra comparative call per video for lamps/mirrors/wheels (plan A-l5-e3); off until the tune decision
     l5_condition_check: bool = False
+    # L2 read strategy (rodi.tyre.sidewall.STRATEGIES; names duplicated here to avoid an import cycle, a test keeps
+    # them in sync). Chosen on our dev photos (docs/experiments/l2.md): overview_tiles (D-024) plus a re-read of
+    # the photo turned so its text is upright when the first read says it is turned (D-028).
+    l2_read_strategy: Literal[
+        "baseline", "overview", "overview_tiles", "overview_tiles_upright", "no_tiebreak", "verify_always"
+    ] = "overview_tiles_upright"
     log_level: str = "INFO"
     use_mocks: bool = False  # RODI_USE_MOCKS=1 forces rodi/mocks.py everywhere (UI work, demos without keys)
     data_dir: Path = Path("data")

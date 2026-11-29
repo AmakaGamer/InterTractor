@@ -125,7 +125,7 @@ Template:
 
 ## D-013 · Vision-model client (`rodi/llm.py`)
 - **When / who:** Sat · A
-- **Status:** active (model id pending human smoke test)
+- **Status:** active (model id confirmed in D-020)
 - **Decision:** One provider-neutral `VisionLLM.generate_structured` (sync v1) with `CachedVisionClient` base; adapters in private `rodi/_llm_gemini.py` (google-genai 3.6.1) and `rodi/_llm_openai.py` (openai 3.60.0, Responses API strict json_schema), SDKs imported lazily only there. Model id only from `RODI_VLM_MODEL` (proposed `gemini-3.6-flash`, unverified until `python -m pytest -m llm -q` passes; then record the final id here/README). Disk cache in `data/cache/llm/` keyed by provider, model, prompt version, prompt-text hash, schema, params, image hashes; atomic writes; corrupt entries ignored. Timeout 60 s; our single retry layer (≤ 3 attempts, backoff) on transient errors only (SDK retries off). Errors: `ProviderRefusalError` (safety/refusal) and `LLMOutputInvalidError` (schema-invalid after one corrective retry), both `ExternalServiceError`; messages carry class/status only. Gemini: temperature 0, sanitised JSON schema; OpenAI: no `temperature` (reasoning models reject it), range keywords stripped for strict mode (Pydantic re-validates).
 - **Why:** one place for keys, cost, caching and failure mapping; reproducible demo runs via cache.
 - **Alternatives:** provider SDK calls inside each module (duplicated error/secret handling); async now (not needed until L5).
@@ -133,7 +133,7 @@ Template:
 
 ## D-014 · L2 sidewall reader policy
 - **When / who:** Sat · A
-- **Status:** active (thresholds are guesses until calibration on our photos)
+- **Status:** active (thresholds are guesses until calibration on our photos); image-conflict rule superseded by D-025, default strategy by D-024
 - **Decision:** `rodi.tyre.read_sidewall` (now served by the registry; L2 no longer mocked). Per image: input gate (magic bytes, ≤ 50 MB, ≤ 100 Mpx, EXIF transpose, HEIC) → quality flags; unusable image → no model call, `unmeasurable`. Read 1 = overview + 4 full-res tiles; read 2 = CLAHE view; read 3 = sharpened grey view only on a size/DOT conflict; ≤ 3 calls/image, identical requests never vote twice. Every region is validated by `decode_tyre_text` (D-012). **`ok` needs 2 agreeing reads** (`CONFIRM_READS_FOR_OK = 2`), so a clean photo costs 2 calls; one uncorroborated read is capped at `low_confidence`. Conflicts without a 2-of-3 majority → field `null` + `reads_disagree`. Markings: intersection across reads (disagreement flagged, non-blocking). Image-quality flags lower confidence. Provider refusal → `llm_refused`; failure → `error` + `llm_failed`; invalid output → `unmeasurable`. No key → `error` per element, exit 0. Labels format and metrics: `eval/l1l2_eval.py`; capture protocol: `docs/sidewall-capture.md`.
 - **Why:** self-reported model confidence is uncalibrated; corroboration is the cheapest guard against confident hallucinations (processing time is not graded).
 - **Alternatives:** single read (half the cost, more confident-wrong outputs); always 3 reads (cost).
@@ -228,26 +228,152 @@ Template:
 - **Impact:** B's tread protocol should define a fixed photo ORDER per tyre (the API renames files; order is kept).
   A: sidewall gets 1–3 photos per tyre. Not yet verified on the real phone (checklist `.work/ux/C-m1-phone-checklist.md`).
 
-## D-020 · L3 image-quality gate: thresholds and flag mapping
-- **When / who:** 2026-11-28 · B (originally recorded as D-011; renumbered on rebase because slot C had already taken D-011 for the HTTP API)
+## D-020 · Vision model ids confirmed live: Gemini `gemini-3.6-flash` primary, OpenAI `gpt-5.4-mini` fallback
+- **When / who:** Sat 21:20 · A
+- **Status:** active for the model ids; primary/fallback choice superseded by D-029 (OpenAI primary, no fallback)
+- **Decision:** `RODI_VLM_MODEL=gemini-3.6-flash` (primary, D-013) and `RODI_VLM_FALLBACK_PROVIDER=openai` / `RODI_VLM_FALLBACK_MODEL=gpt-5.4-mini` (D-015) are the final ids. Verified 2026-11-28: `python -m pytest -m llm -q` 4/4 passed (both providers, synthetic text read + real `SidewallRead` strict schema + cache hit). A follow-up L2 CLI run got HTTP 429 (rate limit) from Gemini on 3 attempts; the fallback answered correctly (`205/55 R16 91V XL`, DOT 34/2023, `meta.extra.fallback_used=true`). The fallback must stay configured for the graded run and the demo.
+- **Why:** closes the pending model-id item of D-013; Gemini is reachable but rate-limited at times, so availability depends on D-015.
+- **Alternatives:** switch primary to OpenAI now (not compared on real photos yet: decide on `eval/l1l2_eval.py` accuracy, D-015).
+- **Impact:** **All:** keep both keys and the fallback vars in `.env` on the demo laptop; pre-warm the LLM cache with the demo inputs. **C:** results may show `meta.model=gpt-5.4-mini` even with Gemini as primary; that is expected.
+
+## D-021 · L5 check-in vs check-out diff (`rodi/damage/diff.py`, `rodi.cli diff`)
+- **When / who:** Sat 22:00 · A
+- **Status:** active (weights are guesses: no real check-in/check-out pairs to calibrate on)
+- **Decision:** `compare_walkarounds(check_in, check_out) -> WalkaroundDiff` (contract unchanged, D-009), exported from `rodi.damage`; CLI `python -m rodi.cli diff <check_in.json> <check_out.json> [--out DIR]` (exit 2 on missing/invalid/swapped files). Match = compatible zone (same/adjacent part, `sides_compatible`) × damage family (equal, or related at 0.6) × pin distance (same part and side only); threshold 0.40; one-to-one assignment maximising number of matches then total similarity (exact per connected group, greedy above 12 check-out items). `DamageMatch.confidence` = similarity × √(conf_in · conf_out). Rejected check-out items are ignored; rejected check-in items still absorb a re-detection. Either input not ok/low_confidence → `meta.extra.comparable=false` + `reason`, all lists empty. `meta.extra` keys (comma-separated damage ids, "" when none): `new_in_zone_not_confirmed_clean_at_check_in`, `not_seen_in_zone_not_confirmed_clean_at_check_out`, `new_pending_verification`, `matched_to_rejected_at_check_in`, `ambiguous_matches`; plus `comparable`, `n_check_in`, `n_check_out`, optional `reason`.
+- **Why:** a wrong "this damage is new" is the costly error for the workshop (liability), so the diff prefers matches and hedges every claim it cannot back with a clean check-in view. Review findings (BOTH/no-side vs sided items, rejected re-detections, greedy under-matching) are regression-tested in `tests/damage/test_diff.py`.
+- **Alternatives:** greedy matching (fewer matches → more false "new"); image-level comparison of evidence crops (needs pairs and more API calls; possible v2); adding fields to `WalkaroundDiff` (contract change, not needed for v1).
+- **Impact:** **C:** if the app shows the diff, read `comparable` first; show items in `new_in_zone_not_confirmed_clean_at_check_in` / `new_pending_verification` as "posible daño nuevo (no verificable)" rather than "daño nuevo"; `matched_to_rejected_at_check_in` items are not new. Run the diff on the receptionist-reviewed check-in result so `review` decisions count.
+
+## D-022 · L5 never claims bonnet/roof clean (E4c)
+- **When / who:** Sat 23:00 · A
 - **Status:** active
+- **Decision:** `rodi.damage.aggregate.NEVER_CLEAN_PARTS = {bonnet, roof, roof_edge}`: when no damage is detected there they go to `unseen_zones`, never `clean_zones`. Score thresholds and weights stay unchanged (E4a/E4b/E4w: all at a local optimum, `docs/experiments/l5.md`).
+- **Why:** a handheld walk-around sees top surfaces at a grazing angle; on the tune cars half of the clean bonnet/roof claims hid a real damage (2/4 vs 9 % elsewhere). Contradictions 8 → 6 across the 5 cars, F1 unchanged (0.607).
+- **Alternatives:** more sharp frames per clean zone (contradiction rate flat, claims 73 → 25); also excluding lamps/mirrors/wheels (27 of 28 withdrawn claims were right).
+- **Impact:** **C:** "Sin daños apreciables en: …" never lists capó/techo; they appear among the not-verifiable zones. The check-in/out diff (D-021) therefore hedges any new bonnet/roof damage.
+
+## D-023 · L4 customer report: backend-rendered PDF/HTML/JSON, es+ca, honest wording
+- **When / who:** Sun, M2 · C
+- **Status:** active
+- **Decision:** `rodi/report/` builds the report on the server: `recommend.py` (pure; per axle the worst tyre
+  decides with the contracts.py thresholds, replace in pairs, missing/doubtful/mock → `needs_verification`; computed
+  on the fly, not stored), `viewmodel.py` (all customer text localised es/ca from `strings.py`; slide terms
+  Ilegal/Cambiar/Planificar/Correcto · Il·legal/Canviar/Planificar/Correcte), `pdf.py` (fpdf2, one A4 page, DejaVu
+  Sans embedded from `rodi/report/assets/fonts/` with its licence), `html.py`, `layout.py` (reusable for the L5 sheet:
+  badges, table, legend, top-down car diagram). Routes: `GET /inspections/{id}/report|report.pdf|report.json?lang=es|ca`
+  (no-store, CSP on HTML, PDF named `informe-<id8>.pdf`, never the plate). Honesty rules: colour + shape + word;
+  certainty in words (manual → "Introducido a mano"; auto ≥ 0.8 "Medido", ≥ 0.5 "Estimado", else/needs_verification
+  "Por verificar"; bands are C constants B may recalibrate); an axle with an unmeasured tyre is never "Correcto";
+  a doubtful illegal reading is worded "puede estar por debajo del mínimo legal"; doubtful sidewall data and age are
+  marked "por verificar"; age ≥ 6 years is advice, not a legal rule; mock data → red "DATOS DE PRUEBA" banner +
+  watermark. Header workshop name/logo/footer from `RODI_API_REPORT_*` (default "Tu taller"). Dates in Europe/Madrid
+  (zoneinfo, fallback EU DST rule when tzdata is missing). The app shows a native preview from `report.json` (no
+  re-translation in Dart) and shares the PDF with `share_plus` (temp copy cleared on the next share / new check-in).
+- **Why:** one tested engine for app, laptop demo and the L5 sheet; the jury values clarity and honesty for a
+  non-expert customer; no GTK/system installs on Windows.
+- **Alternatives:** PDF built on the phone with Flutter `pdf` (logic duplicated in Dart); WeasyPrint (needs GTK);
+  showing the PDF in-app (needs a viewer, tiny on a phone).
+- **Impact:** new deps `fpdf2` (runtime), `pdfplumber` (dev), `share_plus` (Flutter). B: confirm the confidence
+  bands when L3 is calibrated. A: L2 `low_confidence` sidewall values show as "por verificar" in the report.
+
+## D-024 · L2 default read strategy `overview_tiles` + DOT parser fixes from our sidewall photos
+- **When / who:** Sun 2026-11-29 · A
+- **Status:** active (measured with the OpenAI fallback only: Gemini quota exhausted; re-check on Gemini)
+- **Decision:** `Settings.l2_read_strategy` default `baseline` → `overview_tiles` (override: `RODI_L2_READ_STRATEGY`). DOT parser: a 4-digit group with an impossible week followed by another 4-digit group is not the date (`DOT 110UT 5504 0725` → 07/2025); commas separate DOT groups. A `dot_line` without the word DOT is decoded when it ends in a 4-digit date (bare date or TIN body), for clear and partial regions, with the existing repair confidence factor and `other` flag. L2 eval ignores `RADIAL`/`TUBELESS` in the markings metric.
+- **Why:** first labelled dataset (17 tyres, 60 photos, `data/own/sidewall/`). On the 12 dev tyres `overview_tiles` is best on 6/8 fields (width 77 %, load index 66 %, DOT year 56 %), 0 % confident-wrong, 1 call per photo vs 2.1 for baseline (`docs/experiments/l2.md`). The parser fixes recover DOTs the model read correctly (DOT year 33 → 56 %) with 0 % DOT hallucination; L1 held-out stays 100 %.
+- **Alternatives:** baseline/verify_always (worse, 2+ calls), overview (load index 41 %), no_tiebreak (worse everywhere); accepting any 4-digit number as a date without the DOT region (hallucination risk).
+- **Impact:** **All:** L2 reads cost half the calls. **C:** no API change; every L2 result is still `low_confidence` until the confidence calibration (next A task), so keep the manual confirmation step in the app.
+
+## D-025 · L2: when photos of one tyre disagree, a clearly dominant value wins (flagged, never ok)
+- **When / who:** Sun 2026-11-29 · A
+- **Status:** active (ratio is a guess; field-level voting is the planned v2)
+- **Decision:** `rodi.tyre.validate._merge_single`: if the images of one tyre give different size (or DOT) values, the value whose summed confidence is ≥ `IMAGE_DOMINANCE_RATIO` (2.0) × every other value's wins; its confidence is scaled by its share and it keeps `reads_disagree` (so status stays at most `low_confidence`). Otherwise the field is null as before (supersedes that part of D-014).
+- **Why:** with several photos per tyre (app flow) one bad photo (too far, glare) vetoed the good ones: per-tyre width accuracy on our dev tyres 17 % → 33 %, 0 % confident-wrong (`docs/experiments/l2.md`). The graded L2 set has one photo per tyre (D-018), so this does not change the correction-script score.
+- **Alternatives:** majority by photo count (a far blurry photo counts as much as a sharp close-up); field-level voting across photos (width agrees even when the load index differs: better, more work, next).
+- **Impact:** **C:** a tyre with several photos now more often returns a size, flagged `reads_disagree`; keep showing it as "por verificar".
+
+## D-026 · L2: size voted in two tiers across photos of one tyre (core size, then load/speed)
+- **When / who:** Sun 2026-11-29 · A
+- **Status:** active (refines D-025 for the size; DOT keeps the whole-value vote)
+- **Decision:** `rodi.tyre.validate._vote_size`: across the photos of one tyre, first vote the core size (class, width, aspect ratio, construction, rim) with the D-025 dominance rule (2× summed confidence); then only the photos that agree on the core vote on load index + speed symbol, and a photo that shows no load/speed does not vote against one. A load/speed conflict without a dominant value drops only those fields (size kept, `reads_disagree`). Any disagreement scales the confidence by the winning share and keeps `reads_disagree`; "205/55 R16" + "205/55 R16 91V" is agreement, not a conflict.
+- **Why:** whole-key voting threw away sizes that every photo agreed on (one photo missed the load index, or read 87T vs 87V). Per tyre on our 12 dev tyres: width 33 → 83 %, aspect 42 → 92 %, rim 33 → 83 %, load index 36 → 64 %, 11/12 tyres with a size, 0 % confident-wrong (`docs/experiments/l2.md`). Per-photo results (graded set) unchanged.
+- **Alternatives:** independent vote per field (could mix width from one photo and rim from another into a size nobody read); D-025 whole-key vote.
+- **Impact:** **C:** multi-photo tyres return a size far more often; still `low_confidence`/"por verificar" when photos disagreed.
+
+## D-027 · L5 intake sheet: multi-page PDF, on-phone conformity signature bound to the shown sheet
+- **When / who:** Sun, M2 · C
+- **Status:** active
+- **Decision:** `rodi/report/intake_*` renders RODI-style multi-page A4 (Spanish only): page 1 header grid + summary
+  + top-down car with numbered pins (solid = Confirmado, ring = Pendiente de verificar; from `DamageItem.diagram`,
+  else zone point) + table + "Sin daños apreciables en" / "No se ha podido revisar" / discarded lines + hero frame;
+  detail pages (~3 damages each: overview frame with red numbered ring at the bbox + zoomed crop, description,
+  reliability in words); last page conformity (ticks, observations, customer signature, reception). Rejected items
+  are omitted (numbers stay stable, discarded count shown); accepted → Confirmado; unreviewed keeps the engine status;
+  a failed/absent walk-around → 409, never "sin desperfectos"; zero rows with unseen zones → "en las zonas
+  revisadas". Customer signs on the phone (`CustomPainter`, no package): `PUT /inspections/{id}/conformity`
+  (multipart PNG + ticks + optional names + `sheet_fingerprint` of the sheet shown; 409 `sheet_changed` on mismatch).
+  The fingerprint covers every shown row (incl. description, severity, evidence, review note), clean/unseen zones,
+  walk-around status and video identity; a later change makes the signature stale ("Pendiente de firma") and a new
+  walk-around job result clears it. Signature PNG validated (magic, ≤256 KB, dimension caps, ink 40 px-30 %),
+  re-encoded without metadata, stored base64 in the C-owned store envelope (not in `Inspection`), never logged or
+  returned. Evidence served by `GET /inspections/{id}/artifacts/{ref}` (allowlist of that walk-around's refs, `l5/`
+  prefix, JPEG only, path confined to `artifacts_dir` → A's `output_dir`; every failure the same 404). Routes:
+  `intake.json`, `intake.pdf` (`hoja-recepcion-<id8>.pdf`). App: "Hoja de recepción y firma" card on the L4 report +
+  review shortcut → intake screen → signature → share. LAN-only demo, no auth: names/observations are returned by
+  the conformity and intake endpoints.
+- **Why:** matches RODI's reference sheet that the jury knows; a signature is only meaningful for the exact list
+  the customer saw; evidence images must never let the API read arbitrary files.
+- **Alternatives:** paper signature boxes (no demo moment); compact 2-page sheet (crops too small); showing rejected
+  items struck through (clutter); signature `PUT` without fingerprint (could sign a list the customer never saw).
+- **Impact:** A: the sheet shows the engine's zones/sides and crops as-is. Verified on RODI's elisenda video
+  (2026-11-29): left/right sides look swapped versus the ground truth (rear-right impact reported as left, right
+  side listed as clean) and some crops are smeared by edge padding. Mock walk-arounds have no `l5/` images, so mock
+  demos show "Imagen no disponible".
+
+## D-028 · L2: text at any angle: the model reports the turn, a second read sees the photo upright
+- **When / who:** Sun 2026-11-29 · A
+- **Status:** active (supersedes the default of D-024; measured with OpenAI gpt-5.4-mini; held-out of D-024 not re-run: it may be used once)
+- **Decision:** `SidewallRead.text_rotation_deg` (−180…180, clockwise turn that makes the main text read left to right upright; prompt `sidewall-v2`). New strategy `overview_tiles_upright` (now the default): when the first read reports a turn of ≥ `UPRIGHT_MIN_DEG` (20°) either way, the full-resolution photo is rotated by that angle (canvas expanded, grey corners) and read again (overview + tiles). `validate.prefer_upright`: agreement corroborates (support 2); a conflict is won by the upright read, scaled and flagged `reads_disagree`; a group only one read parsed comes from that read. Level photos still cost one call.
+- **Why:** sidewall text follows the circle, so in phone photos it is often vertical, upside down or slanted (both held-out DOT misses were 90° turns). On the 12 dev tyres, same prompt, per photo: width 74 → 81 %, rim 78 → 84 %, load index 55 → 59 %, speed 55 → 59 %, DOT week 40 → 60 %, year 44 → 56 %; 0 % confident-wrong; 1.5 calls per photo.
+- **Alternatives:** classic CV orientation (structure tensor of the edges): wrong on about half our photos (rim spokes, tread and ground dominate); sending 4 fixed rotations of every tile (4× tokens, still no slanted angles).
+- **Impact:** **All:** a turned photo costs one extra call. **C:** nothing to change; the capture hint "keep the text horizontal" stays useful but is no longer required.
+
+## D-029 · OpenAI `gpt-5.4-mini` is the primary vision model for the graded run and the demo; no Gemini fallback
+- **When / who:** Sun 2026-11-29 · A
+- **Status:** active (supersedes the primary/fallback choice of D-020; D-002 stays: the code still supports both)
+- **Decision:** `.env`: `RODI_VLM_PROVIDER=openai`, `RODI_VLM_MODEL=gpt-5.4-mini`, fallback empty (`.env.example` updated). Gemini is not used until it is validated on `eval/l1l2_eval.py` and `eval/l5_eval.py`.
+- **Why:** every L2 and L5 number we report (D-016…D-028, README) was measured with gpt-5.4-mini; Gemini was never evaluated (503/429 on the days we measured). C's API run on elisenda that touched Gemini (`fallback_used=true`) returned the rear-right impact on the LEFT and claimed the right flank clean, while three OpenAI runs of the same video (one cached, two fresh) put it on the RIGHT; the side logic cannot detect a provider that reads `front_of_car` the other way round consistently (test `test_every_front_of_car_answer_mirrored_flips_every_side_consistently`). Our Gemini key is free tier with an exhausted quota, and free-tier terms may allow the provider to use the content: we must not send RODI videos there.
+- **Alternatives:** keep Gemini primary with OpenAI fallback (3 failed retries per call, mixed-model results, unvalidated sides); Gemini fallback (same risk when OpenAI is down: an honest "unmeasurable" is better).
+- **Impact:** **All:** set the two variables in your `.env` and restart the API; re-run any L5 result you want to show. **C:** the elisenda sheet from your run is not representative; please send the LLM cache entries of that run (files in `data/cache/llm` written at that time) so A can replay it.
+
+## D-030 · L2 `ok` is a calibrated threshold (0.55); one clear read can be ok; a DOT not in the photo does not block
+- **When / who:** Sun 2026-11-29 · A
+- **Status:** active (calibrated on 43 dev photos / 12 tyres; the held-out set was not used again)
+- **Decision:** `rodi.tyre.validate`: `ok` iff a size was read, overall confidence ≥ `L2_OK_MIN_CONFIDENCE` (0.55), the size/DOT regions are not marked partly legible, and no blocking flag (L1 blocking flags, `reads_disagree`, `other` = DOT keyword repaired). Two agreeing reads are no longer required (the `CONFIRM_READS_FOR_OK` cap is gone). `field_missing` on the DOT blocks only when a DOT was read but some read omitted it, not when no DOT is in the photo(s). L1 (`policy.OK_MIN_CONFIDENCE` 0.85) is unchanged. `ok` covers size and DOT; markings keep their own `field_confidence["markings"]`.
+- **Why:** with the old rule no photo or tyre was ever `ok` (every result needed the receptionist). On dev, per photo, every result with confidence ≥ 0.41 had all size and DOT values right; the first wrong one is at 0.40, so 0.55 keeps a margin. Result: 6/43 photos and 1/12 tyres `ok`, 0 wrong size/DOT values among them (`docs/experiments/l2.md`). Markings were wrong in 3 of those 6 (missed 3PMSF symbol, a probable invented M+S), always with markings confidence 0.34–0.49.
+- **Alternatives:** keep 0.85 (nothing is ever ok); 0.45 (closer to the first error at 0.40, on 43 photos); counting markings in `ok` (they are the least reliable field and our markings labels are the weakest).
+- **Impact:** **C:** an `ok` L2 result can be shown as "Leído" without the confirm tap for size/DOT; still show markings as "por verificar" when `field_confidence["markings"] < 0.55`, and the DOT as "no visible en la foto" when `spec.dot` is null. **All:** expect some `ok` L2 results now.
+
+## D-031 · L3 image-quality gate: thresholds and flag mapping
+- **When / who:** 2026-11-28 · B (originally recorded as D-011 then D-020 on B's branch; renumbered on merge with origin/main because slot A had already taken D-020 for the vision-model ids)
+- **Status:** active (BLURRY threshold superseded by D-032)
 - **Decision:** every image entering the L3 pipeline passes through `rodi/tread/quality.py` before any algorithm runs. Thresholds (named constants with inline rationale): `MIN_SHORT_SIDE_PX=1200` (capture protocol §1), `BLURRY_LAPLACIAN_VAR=100.0` on the luminance channel, `UNDEREXPOSED_MEAN_LUMA=40.0`, `OVEREXPOSED_MEAN_LUMA=220.0`, `GLARE_CLIP_FRACTION=0.02` (fraction of pixels saturated to 255 in any channel), `MAX_SIDE_PX=4096` (downscale, don't reject). Decode is EXIF-aware (`PIL.ImageOps.exif_transpose`) with HEIC via `pillow-heif`. Corrupt bytes raise `InputQualityError` which `measure_tread` catches and converts to an `OBJECT_NOT_FOUND` flag tagged with the filename; everything else returns a `QualityReport` whose flags are copied into the `TreadResult`.
 - **Why:** gives the app one honest, reusable language for "re-shoot" prompts (every flag code is in `FlagCode`), decouples quality from any one measurer, and fails per-element instead of crashing the per-element CLI loop. Thresholds seeded from the capture protocol; tuned against the 4 real top-down overviews of tyre1 (sharpness 35–61, all flagged BLURRY as expected — overview distance is too far). Will be re-calibrated once close-up coin-in-groove shots exist.
 - **Alternatives:** inline quality checks inside each measurer (duplicated logic, no shared vocabulary for the app); reject at decode time (loses the per-flag diagnosis the receptionist needs).
 - **Impact:** C's capture UI can show live hints keyed on these exact `FlagCode` values (`blurry`, `glare`, `underexposed`, `overexposed`, `low_resolution`, `object_not_found`). Any future L3 measurer (coin-reference, VLM) reuses the same gate — no new decode or size logic.
 
-## D-021 · L3 coin detector v2 (two-path) + BLURRY threshold re-calibrated on real photos
-- **When / who:** 2026-11-29 · B
-- **Status:** active (supersedes the BLURRY threshold in D-020; D-020's quality-gate design otherwise unchanged)
+## D-032 · L3 coin detector v2 (two-path) + BLURRY threshold re-calibrated on real photos
+- **When / who:** 2026-11-29 · B (originally recorded as D-021 on B's branch; renumbered on merge with origin/main because slot A had already taken D-021 for the L5 check-in/out diff)
+- **Status:** active (supersedes the BLURRY threshold in D-031; D-031's quality-gate design otherwise unchanged)
 - **Decision:** `rodi/tread/coin.py` now runs two detection paths and unions them. (a) Hough+gold path: downscale to short-side 1024 px, `cv2.HoughCircles` with resolution-adaptive radii (`minRadius=0.04*short`, `maxRadius=0.22*short`, `minDist=0.08*short`, `param1=150`, `param2=30`), then keep only circles whose inner 0.7r disc is >=25% gold (HSV hue 12-35, S>=70, V>=60). (b) Original ellipse-contour path, retained for synthetic greyscale fixtures, with `_MIN_CONTOUR_PTS` and `_MIN_CONTOUR_AREA_PX2` scaled from the 400 px baseline so tiny bolt contours on 4096 px photos are rejected. Results from both paths are merged, deduplicated by centre distance (NMS at 0.6 * max_a), and sorted by score. In `rodi/tread/quality.py`, `BLURRY_LAPLACIAN_VAR` is lowered from 100.0 to 35.0.
 - **Why:** before the change, the detector found the coin cleanly in 1/17 real phone photos (`data/own/tread/coin_examples/`) and the quality gate blocked 10/17 as BLURRY even though a human recognises them as sharp. Root cause of the coin failure: thresholds calibrated on 400 px synthetic fixtures (coin radius ~90 px) let 15-40 px alloy-wheel bolts through while real coins (radius 200-300 px on 4284 px short-side) were sometimes missed because the Canny-contour path cannot close the coin outline against skin and dark rubber. Root cause of the quality failure: Laplacian variance at the 4096 px analysis resolution is ~35-230 for sharp tread close-ups (lots of smooth rubber area dilutes the local-edge variance), far below the generic "sharp phone > 500" heuristic. Numbers after the change: 17/17 coin hits with the top-ranked detection in the correct location and semi-major axis 217-296 px; 15/17 pass the quality gate (2 remaining BLURRY flags are legitimate motion-blurred shots, Laplacian 26-29); all 107 pre-existing tread tests still green; detector runtime ~0.25 s per photo on a laptop CPU. New real-photo smoke test in `tests/tread/test_coin_real_photos.py` marked `data`, skips when the dataset is absent.
-- **Alternatives:** (i) train a small CNN to detect the coin -- heavy for a hackathon, needs labelled bounding boxes we do not have. (ii) ask the receptionist to use a printed scale card instead -- D-022 territory, kept as a fallback; a coin is still the most convenient one-item receptionist tool. (iii) raise `BLURRY_LAPLACIAN_VAR` instead of lowering it (asking for sharper photos) -- would require tripod/good light we cannot guarantee; the capture-protocol doc keeps the "steady hands, close-up" guidance but does not bank on it.
+- **Alternatives:** (i) train a small CNN to detect the coin -- heavy for a hackathon, needs labelled bounding boxes we do not have. (ii) ask the receptionist to use a printed scale card instead -- D-033 territory, kept as a fallback; a coin is still the most convenient one-item receptionist tool. (iii) raise `BLURRY_LAPLACIAN_VAR` instead of lowering it (asking for sharper photos) -- would require tripod/good light we cannot guarantee; the capture-protocol doc keeps the "steady hands, close-up" guidance but does not bank on it.
 - **Impact:** slot B (L3) coin-reference pipeline now runs end-to-end on real phone photos. Slot C's capture UI must treat BLURRY more leniently (the `FlagCode.BLURRY` label remains stable; only the firing threshold changed), so no code change required on the C side. If any downstream code was tuned to the previous BLURRY rate, flag it on `/handoff`. No contract change: `TreadResult`, `Flag` and `CoinDetection` shapes are untouched. The `spec` parameter of `detect_coins` is kept for future colour-prior tuning; still unused at call sites.
 
-## D-022 · L3 coin-first groove ROI (deprecates the global groove detector on the end-to-end path)
-- **When / who:** 2026-11-29 · B
+## D-033 · L3 coin-first groove ROI (deprecates the global groove detector on the end-to-end path)
+- **When / who:** 2026-11-29 · B (originally recorded as D-022 on B's branch; renumbered on merge with origin/main because slot A had already taken D-022 for the L5 bonnet/roof policy)
 - **Status:** active (supersedes the "global groove detector + coin match" path from the plan v1 for images where a coin is present; the global detector stays as a last-resort fallback)
 - **Decision:** a new pure module `rodi/tread/groove_roi.py` exports `groove_from_coin_roi(pre, coin, *, slab_width_frac=1.5) -> Groove | None`. Given one `CoinDetection`, it treats `coin.ellipse.cx_px` as the groove axis (the capture protocol guarantees the 1-euro coin is inserted edge-down **inside one groove**) and derives `rib_top_y_mean` from two shoulder columns located just outside the coin's horizontal rim (`cx ± a_px + _SHOULDER_MARGIN_PX`, width `_SHOULDER_THICKNESS_PX = 12 px`). On each shoulder it computes per-row mean luminance in a vertical window `cy ± 1.8*b_px` restricted to the ROI mask, keeps rows whose mean luminance is above `v_min + 0.5*(v_max - v_min)`, and returns the TOPMOST (smallest y) such row. The groove `width_px` is set to `2 * a_px` (coin diameter proxy), and the groove axis endpoints span the ROI row range. `measure_tread`'s `_process_one_image` now prefers this path whenever any coin is detected: coins are ranked by score (already sorted), each claims one zone per the image-thirds rule (same `inner/centre/outer` convention as `assign_zones`), capped at `_MAX_COINS_PER_IMAGE=2` with `_COIN_MIN_SCORE=0.2`. The global `find_grooves` + `assign_zones` path only runs when no coin is detected; it emits `REFERENCE_NOT_FOUND` because the scale is unknown.
-- **Why:** before the change the end-to-end pipeline measured 1/17 photos in `data/own/tread/coin_examples` and that single reading was 0.0 mm. Diagnosis: `find_grooves` returned 1-3 grooves per image, often including an edge-x spurious band (x=7, x=8) and sometimes missing the real groove, and when a coin DID match a groove it was frequently a bogus big circle (hand / alloy wheel) rather than the actual 1-euro coin. The coin detector is now reliable (D-021, 17/17 on these photos), so the coin's x-centre IS the groove's x. Taking the topmost bright shoulder row (vs the median of all bright rows) prevents the "bright area is tall so the median lands deep below the rib, giving band > rim_mm and depth clamped to 0" failure mode. After the change on the same 17 photos: 15/17 produce a measurable zone (status `low_confidence`), 2/17 remain `unmeasurable` (coin detected but shoulders have insufficient contrast), 13 non-zero depth readings across the measured zones; `coin_in_groove_05.jpg` now reports 3.5 mm on centre and outer (previously 0.0 mm on centre only), within the "likely 2-5 mm" range the diagnostic indicated for a daily-driver tread. No gauge-calibrated accuracy numbers yet (labels.csv does not have per-zone gauge entries for coin_examples); MAE pending a labelling pass.
+- **Why:** before the change the end-to-end pipeline measured 1/17 photos in `data/own/tread/coin_examples` and that single reading was 0.0 mm. Diagnosis: `find_grooves` returned 1-3 grooves per image, often including an edge-x spurious band (x=7, x=8) and sometimes missing the real groove, and when a coin DID match a groove it was frequently a bogus big circle (hand / alloy wheel) rather than the actual 1-euro coin. The coin detector is now reliable (D-032, 17/17 on these photos), so the coin's x-centre IS the groove's x. Taking the topmost bright shoulder row (vs the median of all bright rows) prevents the "bright area is tall so the median lands deep below the rib, giving band > rim_mm and depth clamped to 0" failure mode. After the change on the same 17 photos: 15/17 produce a measurable zone (status `low_confidence`), 2/17 remain `unmeasurable` (coin detected but shoulders have insufficient contrast), 13 non-zero depth readings across the measured zones; `coin_in_groove_05.jpg` now reports 3.5 mm on centre and outer (previously 0.0 mm on centre only), within the "likely 2-5 mm" range the diagnostic indicated for a daily-driver tread. No gauge-calibrated accuracy numbers yet (labels.csv does not have per-zone gauge entries for coin_examples); MAE pending a labelling pass.
 - **Alternatives:** (i) trust the global `find_grooves` output and only use the coin to pick the "correct" groove among its candidates -- fails when `find_grooves` misses the real groove entirely (image 09 of 17). (ii) brightness-weighted centroid of the shoulder rows (soft-argmax) -- tried; collapses to the middle of the search window on near-top-down photos where the whole tread is bright. (iii) raise the coin score floor so only the true coin passes -- scores on real photos overlap with spurious circles (0.51-0.75 range), not separable without more signal. (iv) remove the fallback path entirely -- breaks the "no coin, all unmeasurable" diagnostic the capture UI wants (keep as `REFERENCE_NOT_FOUND` so the receptionist knows to re-shoot with the coin).
 - **Impact:** slot B's L3 pipeline now produces depth numbers end-to-end on real phone photos; the "0.0 mm on one image, nothing on the rest" bottleneck is gone. The `Groove` dataclass and `CoinDetection` contract are unchanged. `rodi/tread/zones.py` is unused on the coin-first path but still consumed by the fallback, so it stays. **Residual issue:** many measurable depths land at the 3.5 mm clamp (coin edge flush with or sunk below the rib surface in the image) -- these photos appear too close to top-down for the visible-rim-band model in `rodi/tread/depth.py`, which assumes an oblique view. Fixing this is the next L3 experiment (either require a shallower camera angle in the capture protocol, or switch the depth formula to work on a top-down shadow/parallax cue).

@@ -7,7 +7,7 @@ converts them to an UNMEASURABLE result with an OBJECT_NOT_FOUND flag.
 
 Thresholds are seeded from the robustness rule and the capture protocol
 (docs/capture-protocol.md section 1); tuned against real phone photos in
-data/own/tread/coin_examples/ (see D-021).
+data/own/tread/coin_examples/ (see D-032).
 """
 
 from __future__ import annotations
@@ -29,7 +29,7 @@ pillow_heif.register_heif_opener()
 
 # Thresholds. Rationale noted inline; all are tunable on labelled data.
 MIN_SHORT_SIDE_PX = 1200  # from capture protocol section 1
-# BLURRY_LAPLACIAN_VAR: lowered from 100.0 to 35.0 on 2026-11-29 (D-021).
+# BLURRY_LAPLACIAN_VAR: lowered from 100.0 to 35.0 on 2026-11-29 (D-032).
 # Measured on the 17 coin_examples after the 4096-px long-side downscale
 # applied by _downscale_if_large: human-sharp tread shots score 60-230;
 # obvious motion-blurred shots score < 30. Threshold 35 passes 10/17 real

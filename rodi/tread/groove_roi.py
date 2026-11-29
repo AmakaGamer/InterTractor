@@ -1,7 +1,7 @@
 """Coin-first groove-ROI synthesiser for the L3 tread-depth pipeline.
 
 The capture protocol places a 1-euro coin edge-down **inside one groove** of the
-tyre. The coin detector is reliable (17/17 on real phone photos, D-021), so the
+tyre. The coin detector is reliable (17/17 on real phone photos, D-032), so the
 coin's x-centre is the most trustworthy anchor for "where the groove is". This
 module turns one :class:`CoinDetection` into a synthetic :class:`Groove` that
 downstream stages (``compute_scale``, ``estimate_depth``) can consume as-is.
@@ -11,7 +11,7 @@ Why this exists
 The purely-luminance groove detector (:mod:`rodi.tread.grooves`) often returns
 spurious image-edge bands and sometimes misses the real groove the coin sits
 in, so the end-to-end pipeline measured only 1/17 photos and that one returned
-depth=0.0 mm (false "groove" matched with a hand/skin circle, see D-022).
+depth=0.0 mm (false "groove" matched with a hand/skin circle, see D-033).
 
 Approach
 --------

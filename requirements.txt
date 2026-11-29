@@ -12,3 +12,5 @@ python-multipart==0.0.34
 # Vision models (D-002); only imported inside rodi/llm.py
 google-genai==3.6.1
 openai==3.60.0
+# Customer report / intake sheet PDF (C, M2): pure Python, embeds TTF fonts
+fpdf2==2.9.0

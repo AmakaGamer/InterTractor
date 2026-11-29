@@ -1,4 +1,6 @@
 import 'dart:async';
+import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:rodi_vision/src/api/api_client.dart';
 import 'package:rodi_vision/src/api/rodi_api.dart';
@@ -62,6 +64,9 @@ class FakeRodiApi implements RodiApi {
   /// When set, [uploadWalkaround] waits for it (simulates a slow video upload still on the wire).
   Completer<void>? holdVideoUpload;
 
+  /// When set, every photo upload waits for it (deterministic "still on the wire", no real-time windows).
+  Completer<void>? holdPhotoUploads;
+
   /// Make the next calls throw [errors], one per call.
   void failNext(List<ApiException> errors) => _failures.addAll(errors);
 
@@ -117,6 +122,7 @@ class FakeRodiApi implements RodiApi {
       maxInFlightUploads = inFlightUploads;
     }
     try {
+      if (holdPhotoUploads case final hold?) await hold.future;
       await _enter('uploadTyre ${position.wire} ${kind.pathSegment}');
       final job = _newJob(
         kind == TyreShotKind.sidewall ? JobKind.sidewall : JobKind.tread,
@@ -234,5 +240,141 @@ class FakeRodiApi implements RodiApi {
               evidence: const [],
             ))
         .copyWith(review: review, reviewNote: note);
+  }
+
+  /// Reports returned by [getReport] per language; null entry = 404-like failure via [failNext].
+  final Map<ReportLang, ReportView> reports = {};
+  ReportPdf pdf = ReportPdf(
+    filename: 'informe-insp-1.pdf',
+    bytes: [0x25, 0x50, 0x44, 0x46, 0x2D, 0x31],
+  );
+
+  @override
+  Future<ReportView> getReport(String inspectionId, ReportLang lang) async {
+    await _enter('getReport ${lang.wire}');
+    final report = reports[lang];
+    if (report == null) {
+      throw const ApiException(
+        'Sin informe',
+        code: 'not_found',
+        statusCode: 404,
+      );
+    }
+    return report;
+  }
+
+  @override
+  Future<ReportPdf> getReportPdf(String inspectionId, ReportLang lang) async {
+    await _enter('getReportPdf ${lang.wire}');
+    return pdf;
+  }
+
+  /// Intake sheet served by [getIntake]; null = 409-like failure.
+  IntakeView? intake;
+  IntakePdf intakePdf = IntakePdf(
+    filename: 'hoja-recepcion-insp-1.pdf',
+    bytes: [0x25, 0x50, 0x44, 0x46, 0x2D, 0x31],
+  );
+  ConformityState conformity = const ConformityState(
+    signed: false,
+    valid: false,
+    signedAtText: null,
+    customerName: null,
+    receptionistName: null,
+    observations: null,
+    needsPendingTick: false,
+  );
+  /// A valid 1x1 image so thumbnails decode cleanly (the real route serves JPEG; decoding is format-agnostic).
+  Uint8List artifact = base64Decode(
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/iZk9HQAAAABJRU5ErkJggg==',
+  );
+
+  /// Signature PNG of the last [putConformity] (in memory only, like the real flow).
+  Uint8List? lastSignaturePng;
+
+  /// Fingerprint sent by the last [putConformity].
+  String? lastSheetFingerprint;
+
+  /// One-shot error thrown by the next [putConformity] (e.g. 409 `sheet_changed`).
+  ApiException? putConformityFailure;
+
+  @override
+  Future<IntakeView> getIntake(String inspectionId) async {
+    await _enter('getIntake');
+    final view = intake;
+    if (view == null) {
+      throw const ApiException(
+        'Sin hoja',
+        code: 'no_walkaround',
+        statusCode: 409,
+      );
+    }
+    return view;
+  }
+
+  @override
+  Future<IntakePdf> getIntakePdf(String inspectionId) async {
+    await _enter('getIntakePdf');
+    return intakePdf;
+  }
+
+  @override
+  Future<ConformityState> getConformity(String inspectionId) async {
+    await _enter('getConformity');
+    return conformity;
+  }
+
+  @override
+  Future<ConformityState> putConformity(
+    String inspectionId, {
+    required Uint8List signaturePng,
+    required bool accepted,
+    required String sheetFingerprint,
+    bool? acceptedPending,
+    String? customerName,
+    String? receptionistName,
+    String? observations,
+  }) async {
+    await _enter('putConformity');
+    lastSheetFingerprint = sheetFingerprint;
+    final fail = putConformityFailure;
+    if (fail != null) {
+      putConformityFailure = null;
+      throw fail;
+    }
+    lastSignaturePng = signaturePng;
+    conformity = ConformityState(
+      signed: true,
+      valid: true,
+      signedAtText: '29/11/2026 13:40',
+      customerName: customerName,
+      receptionistName: receptionistName,
+      observations: observations,
+      needsPendingTick: conformity.needsPendingTick,
+      acceptedPending: acceptedPending ?? false,
+    );
+    return conformity;
+  }
+
+  @override
+  Future<ConformityState> deleteConformity(String inspectionId) async {
+    await _enter('deleteConformity');
+    lastSignaturePng = null;
+    conformity = const ConformityState(
+      signed: false,
+      valid: false,
+      signedAtText: null,
+      customerName: null,
+      receptionistName: null,
+      observations: null,
+      needsPendingTick: false,
+    );
+    return conformity;
+  }
+
+  @override
+  Future<Uint8List> getArtifact(String inspectionId, String ref) async {
+    await _enter('getArtifact $ref');
+    return artifact;
   }
 }

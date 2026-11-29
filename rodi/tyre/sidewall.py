@@ -1,10 +1,12 @@
 """Level 2 orchestrator: sidewall photo(s) of ONE tyre -> ``TyreCodeResult`` (matches ``SidewallReader``).
 
 Per image: ``prepare_image`` (gate + quality) -> model read 1 on the overview+tiles views -> read 2 on the
-CLAHE-enhanced views (on doubt, or to corroborate a value: ``ok`` needs ``CONFIRM_READS_FOR_OK`` agreeing reads) ->
+CLAHE-enhanced views (on doubt, or to corroborate a value; ``ok`` itself is a calibrated threshold, D-030) ->
 read 3 on the sharpened views only if reads 1 and 2 both parse and conflict. Every read of one image sends different
 bytes, and a request identical to an earlier one is never sent again (it would only hit the cache and fake a vote).
 Hard cap ``MAX_READS`` model calls per image. Images are then merged into one tyre by ``rodi.tyre.validate``.
+That sequence is the ``baseline`` ``ReadStrategy``; the others (``STRATEGIES``) exist so the L2 eval can compare
+them on our photos (``eval/l1l2_eval.py --variant``); production uses ``Settings.l2_read_strategy``.
 
 Never raises: every failure becomes a typed ``error``/``unmeasurable`` result with a reason and flags.
 """
@@ -22,6 +24,7 @@ from pathlib import Path
 
 from pydantic import ValidationError
 
+from rodi.config import get_settings
 from rodi.contracts import Flag, FlagCode, Meta, Status, TyreCodeResult, TyrePosition
 from rodi.errors import ExternalServiceError, InputQualityError, RodiError
 from rodi.llm import (
@@ -44,6 +47,7 @@ from rodi.tyre.validate import (
     dedupe_flags,
     merge_images,
     needs_reread,
+    prefer_upright,
     quality_problems,
 )
 from rodi.tyre.vlm_schema import PROMPT_VERSION, SidewallRead, load_prompt
@@ -51,6 +55,31 @@ from rodi.tyre.vlm_schema import PROMPT_VERSION, SidewallRead, load_prompt
 logger = logging.getLogger(__name__)
 
 MAX_REASON_CHARS = 200  # provider messages are cut to this before they reach a result
+UPRIGHT_MIN_DEG = (
+    20  # guess: below this slant the model reads the text as is (curved text is never exactly level)
+)
+
+
+@dataclass(frozen=True)
+class ReadStrategy:
+    """Which model reads one image gets. A strategy without ``reread`` can never reach ``ok`` (one read only)."""
+
+    first: ViewSet = ViewSet.OVERVIEW_TILES
+    reread: bool = True  # 2nd read on CLAHE views on doubt or to corroborate a parsed value
+    always_reread: bool = False  # 2nd read even when the first found nothing and had no doubt
+    tiebreak: bool = True  # 3rd read on sharpened views when reads 1 and 2 parse and conflict
+    upright: bool = False  # 2nd read on the photo turned by the first read's text_rotation_deg (D-028)
+
+
+# Variants compared in plan A-l2-sidewall step 6 (keep the names in sync with Settings.l2_read_strategy).
+STRATEGIES: dict[str, ReadStrategy] = {
+    "baseline": ReadStrategy(),
+    "overview": ReadStrategy(first=ViewSet.OVERVIEW, reread=False, tiebreak=False),
+    "overview_tiles": ReadStrategy(reread=False, tiebreak=False),
+    "overview_tiles_upright": ReadStrategy(reread=False, tiebreak=False, upright=True),
+    "no_tiebreak": ReadStrategy(tiebreak=False),
+    "verify_always": ReadStrategy(always_reread=True),
+}
 
 
 @dataclass
@@ -66,6 +95,7 @@ class _ImageOutcome:
     service_failed: bool = False  # transport/provider error (not just an invalid answer)
     model_failed: bool = False  # any call of this image ended in LLM_FAILED/LLM_REFUSED
     models: list[str] = field(default_factory=list)  # model id that answered each successful call
+    text_rotation_deg: int | None = None  # the first read's estimate of the turn that makes the text upright
 
 
 def _short(exc: BaseException) -> str:
@@ -130,7 +160,14 @@ def _call(
     out.models.append(
         client.model_id
     )  # after the call: with provider fallback the answering model may change
+    if len(out.models) == 1:
+        out.text_rotation_deg = read.text_rotation_deg
     return decode_read(read, reference_date=reference_date)
+
+
+def _needs_upright(turn: int | None) -> bool:
+    """The first read says the text is turned by at least ``UPRIGHT_MIN_DEG`` (either way, any angle)."""
+    return turn is not None and abs(((turn + 180) % 360) - 180) >= UPRIGHT_MIN_DEG
 
 
 def _wants_second_read(first: ImageDecoding) -> bool:
@@ -145,6 +182,7 @@ def _read_image(
     out: _ImageOutcome,
     reference_date: date | None,
     seen: set[str],
+    strategy: ReadStrategy,
 ) -> None:
     """Up to ``MAX_READS`` calls for one usable image; sets ``out.decoding`` when at least one read parsed."""
     reads: list[ImageDecoding] = []
@@ -155,11 +193,19 @@ def _read_image(
             reads.append(decoded)
         return decoded
 
-    first = take(ViewSet.OVERVIEW_TILES)
-    if not out.service_failed and (first is None or _wants_second_read(first)):
+    first = take(strategy.first)
+    turn = out.text_rotation_deg
+    if strategy.upright and first is not None and not out.service_failed and _needs_upright(turn):
+        views = build_views(prepared, strategy.first, rotation_deg=float(turn or 0))
+        upright = _call(client, prompt, views, out, reference_date, seen)
+        out.decoding = prefer_upright(first, upright) if upright is not None else first
+        return
+    wants = first is None or strategy.always_reread or _wants_second_read(first)
+    if strategy.reread and not out.service_failed and wants:
         second = take(ViewSet.ENHANCED)
         if (
-            not out.service_failed
+            strategy.tiebreak
+            and not out.service_failed
             and first is not None
             and second is not None
             and out.calls < MAX_READS
@@ -195,9 +241,12 @@ def _meta(
     started: float,
     reference_date: date | None,
     primary_model: str | None = None,
+    strategy_name: str | None = None,
 ) -> Meta:
     """``model`` is the last model that answered a read of THIS tyre (None if none did)."""
     extra: dict[str, str | int | float | bool | None] = {"llm_calls": sum(o.calls for o in outcomes)}
+    if strategy_name is not None:
+        extra["read_strategy"] = strategy_name
     answered = [m for o in outcomes for m in o.models]
     models = sorted(set(answered))
     if primary_model is not None and any(m != primary_model for m in answered):
@@ -257,12 +306,14 @@ def _assemble(
     return result.model_copy(update=update)
 
 
-def _read_all(outcomes: Sequence[_ImageOutcome], llm: VisionLLM, reference_date: date | None) -> None:
+def _read_all(
+    outcomes: Sequence[_ImageOutcome], llm: VisionLLM, reference_date: date | None, strategy: ReadStrategy
+) -> None:
     prompt = load_prompt()
     seen: set[str] = set()  # request hashes of this tyre: no read may repeat another's evidence
     for o in outcomes:
         if o.prepared is not None and _usable(o):
-            _read_image(llm, prompt, o.prepared, o, reference_date, seen)
+            _read_image(llm, prompt, o.prepared, o, reference_date, seen, strategy)
 
 
 @functools.lru_cache(maxsize=1)
@@ -294,11 +345,21 @@ def read_sidewall(
     position: TyrePosition | None = None,
     client: VisionLLM | None = None,
     reference_date: date | None = None,
+    strategy: str | None = None,
 ) -> TyreCodeResult:
-    """Read the sidewall photo(s) of one tyre. ``client`` defaults to ``get_llm_client()`` (resolved lazily)."""
+    """Read the sidewall photo(s) of one tyre. ``client`` defaults to ``get_llm_client()`` (resolved lazily).
+
+    ``strategy`` names an entry of ``STRATEGIES`` (default ``Settings.l2_read_strategy``); unknown -> error result.
+    """
     started = time.monotonic()
     names = [Path(p).name for p in images]
     try:
+        name = strategy or get_settings().l2_read_strategy
+        if name not in STRATEGIES:
+            return _failed(
+                Status.ERROR, f"unknown read strategy {name!r}", [], _meta([], started, reference_date),
+                element_id, position, names,
+            )  # fmt: skip
         outcomes = [_prepare(Path(p)) for p in images]
         if not outcomes:
             meta = _meta([], started, reference_date)
@@ -309,9 +370,9 @@ def read_sidewall(
                 llm = client if client is not None else default_client()
             except Exception as exc:
                 return _no_client(exc, outcomes, started, reference_date, element_id, position, names)
-            _read_all(outcomes, llm, reference_date)
+            _read_all(outcomes, llm, reference_date, STRATEGIES[name])
             primary_model = getattr(llm, "primary_model_id", None)  # only fallback clients expose it
-        meta = _meta(outcomes, started, reference_date, primary_model)
+        meta = _meta(outcomes, started, reference_date, primary_model, name)
         return _assemble(outcomes, element_id=element_id, position=position, meta=meta)
     except Exception as exc:
         logger.exception("read_sidewall failed for %s", element_id)

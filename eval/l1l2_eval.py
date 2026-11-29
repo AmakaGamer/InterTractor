@@ -62,6 +62,9 @@ CALIBRATION_EDGES: tuple[float, ...] = (
     0.95,
     1.0,
 )  # bucket lower edges; last is inclusive
+# Construction words printed on almost every modern tyre: they carry no information for the report, so the
+# markings metric ignores them in labels and predictions alike (the reader still outputs them).
+UNSCORED_MARKINGS: frozenset[str] = frozenset({"RADIAL", "TUBELESS"})
 UNREADABLE = "-"  # label value: visible on the tyre but the labeller could not decode it
 SPLITS = ("dev", "held")
 SPLIT_ALIASES = {"test": "held"}
@@ -143,7 +146,7 @@ def _parse_cell(column: str, raw: str, *, row: int) -> Any:
         bad = [p for p in parts if p not in _MARKING_VALUES]
         if bad:
             raise LabelsError(f"row {row}: column 'markings' has unknown values {bad}")
-        return parts or None
+        return tuple(m for m in parts if m not in UNSCORED_MARKINGS) or None
     return value
 
 
@@ -295,7 +298,8 @@ def extract_prediction(result: TyreCodeResult) -> dict[str, tuple[Any, float]]:
             rim_in=spec.rim_in,
             load_index=spec.load_index,
             speed_symbol=spec.speed_symbol,
-            markings=tuple(sorted(str(m.value) for m in spec.markings)) or None,
+            markings=tuple(sorted(str(m.value) for m in spec.markings if m.value not in UNSCORED_MARKINGS))
+            or None,
         )
         if spec.dot is not None:
             values.update({"dot.week": spec.dot.week, "dot.year": spec.dot.year})
@@ -552,7 +556,19 @@ def _build_parser() -> argparse.ArgumentParser:
     p.add_argument(
         "--group", choices=("file", "dir"), default="file", help="one reader call per photo or per tyre"
     )
-    p.add_argument("--variant", default="baseline")
+    p.add_argument(
+        "--variant",
+        default="baseline",
+        choices=(
+            "baseline",
+            "overview",
+            "overview_tiles",
+            "overview_tiles_upright",
+            "no_tiebreak",
+            "verify_always",
+        ),
+        help="L2 read strategy (rodi.tyre.sidewall.STRATEGIES); also the label of the logged row",
+    )
     p.add_argument(
         "--dry-run", action="store_true", help="validate the CSV and list missing files; no model calls"
     )
@@ -585,10 +601,17 @@ def _make_runner(args: argparse.Namespace, reader: SidewallReader | None) -> Run
             return parse_tyre_code(s.text or "", element_id=s.element_id, reference_date=args.reference_date)
 
         return run_l1
-    read = reader or _default_reader()
+    if reader is not None:  # injected (tests): the variant is only a label
+
+        def run_injected(s: Sample) -> TyreCodeResult:
+            return reader(list(s.images), element_id=s.element_id)
+
+        return run_injected
+    _default_reader()  # refuses to run when read_sidewall is still mocked
+    from rodi.tyre.sidewall import read_sidewall
 
     def run_l2(s: Sample) -> TyreCodeResult:
-        return read(list(s.images), element_id=s.element_id)
+        return read_sidewall(list(s.images), element_id=s.element_id, strategy=args.variant)
 
     return run_l2
 

@@ -9,8 +9,13 @@ element id (stable hash) so the UI sees all traffic-light colours and statuses. 
 from __future__ import annotations
 
 import hashlib
+import logging
+import os
+import tempfile
 from collections.abc import Sequence
 from pathlib import Path
+
+from PIL import Image, ImageDraw
 
 from rodi.contracts import (
     BBox,
@@ -45,6 +50,10 @@ from rodi.contracts import (
 )
 
 MOCK_METHOD = "mock"
+MOCK_ARTIFACT_PREFIX = "l5/mock"  # served by the API artifacts route like real L5 evidence (C, mock demos)
+_MOCK_FRAME_PX = (720, 1280)  # same portrait size as the mock VideoInfo
+_MOCK_BOX = BBox(x=0.4, y=0.4, w=0.2, h=0.15)
+logger = logging.getLogger(__name__)
 _MOCK_FLAG = Flag(code=FlagCode.MOCK_DATA, message="Placeholder value from rodi/mocks.py")
 
 
@@ -165,6 +174,53 @@ def measure_tread(
     )
 
 
+def _mock_jpeg(name: str, label: str, box: BBox | None, *, size_px: tuple[int, int] = _MOCK_FRAME_PX) -> str:
+    """Write (once) a synthetic placeholder JPEG under ``output_dir/l5/mock/`` and return its artifact ref.
+
+    Mock demos then show an obviously fake image instead of "image not available". A write failure is logged and
+    the ref is still returned (the API answers 404 for it, as for any missing artefact).
+    """
+    from rodi.config import get_settings  # lazy: importing rodi.mocks must not read the environment
+
+    ref = f"{MOCK_ARTIFACT_PREFIX}/{name}"
+    path = Path(get_settings().output_dir) / ref
+    if path.is_file():
+        return ref
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        _save_jpeg_atomically(_placeholder(label, box, size_px), path)
+    except OSError:
+        logger.warning("could not write mock artefact %s", ref)
+    return ref
+
+
+def _placeholder(label: str, box: BBox | None, size_px: tuple[int, int]) -> Image.Image:
+    width, height = size_px
+    img = Image.new("RGB", size_px, (176, 180, 186))
+    draw = ImageDraw.Draw(img)
+    for y in range(0, height, 40):  # diagonal hatching: clearly not a photo
+        draw.line([(0, y), (width, y + width // 2)], fill=(160, 164, 170), width=6)
+    if box is not None:
+        draw.rectangle(
+            [box.x * width, box.y * height, (box.x + box.w) * width, (box.y + box.h) * height],
+            outline=(220, 30, 30),
+            width=6,
+        )
+    draw.text((20, 20), label, fill=(30, 30, 30))
+    return img
+
+
+def _save_jpeg_atomically(img: Image.Image, path: Path) -> None:
+    fd, tmp = tempfile.mkstemp(dir=path.parent, suffix=".tmp")
+    try:
+        with os.fdopen(fd, "wb") as handle:
+            img.save(handle, format="JPEG", quality=85)
+        Path(tmp).replace(path)
+    except BaseException:
+        Path(tmp).unlink(missing_ok=True)
+        raise
+
+
 def _damage(
     number: int, zone: CarZone, kind: DamageType, text: str, conf: float, xy: tuple[float, float]
 ) -> DamageItem:
@@ -183,8 +239,11 @@ def _damage(
         evidence=[
             Evidence(
                 timestamp_s=t_s + 1.0,
-                frame_ref=f"mock/frame_{number:02d}.jpg",
-                bbox=BBox(x=0.4, y=0.4, w=0.2, h=0.15),
+                frame_ref=_mock_jpeg(f"frame_{number:02d}.jpg", f"MOCK frame {number}", _MOCK_BOX),
+                crop_ref=_mock_jpeg(
+                    f"crop_{number:02d}.jpg", f"MOCK crop {number}", None, size_px=(480, 480)
+                ),
+                bbox=_MOCK_BOX,
             )
         ],
         diagram=DiagramPoint(x=xy[0], y=xy[1]),
@@ -236,5 +295,5 @@ def analyse_walkaround(
         damages=damages,
         clean_zones=[CarZone(part=CarPart.BONNET), CarZone(part=CarPart.ROOF)],
         unseen_zones=[CarZone(part=CarPart.SILL, side=Side.LEFT)],
-        hero_frame=Evidence(timestamp_s=0.0, frame_ref="mock/hero.jpg"),
+        hero_frame=Evidence(timestamp_s=0.0, frame_ref=_mock_jpeg("hero.jpg", "MOCK vehicle", None)),
     )

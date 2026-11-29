@@ -75,7 +75,9 @@ class CameraCaptureService implements CaptureService {
       }
       _controller = controller;
       _openMode = mode;
-      debugPrint('rodi.camera mode=${mode.name} preset=${presetFor(mode).name}');
+      debugPrint(
+        'rodi.camera mode=${mode.name} preset=${presetFor(mode).name}',
+      );
     } on CameraException catch (e) {
       final denied =
           e.code.contains('AccessDenied') ||

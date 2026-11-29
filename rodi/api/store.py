@@ -97,6 +97,24 @@ class HistoryEntry(BaseModel):
     previous: AnyResult | DamageItem
 
 
+class ConformityRecord(BaseModel):
+    """Customer conformity on the intake sheet: ticks, optional names/notes and the signature image.
+
+    Personal data: never logged, never returned by an API route except as metadata (the PNG stays in the store).
+    ``sheet_fingerprint`` is the fingerprint of the sheet the customer saw; a later mismatch means stale.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    signature_png_b64: str = Field(repr=False)
+    signed_at: datetime
+    sheet_fingerprint: str
+    accepted_pending: bool = False
+    customer_name: str | None = Field(default=None, repr=False)
+    receptionist_name: str | None = Field(default=None, repr=False)
+    observations: str | None = Field(default=None, repr=False)
+
+
 class StoredInspection(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -104,6 +122,7 @@ class StoredInspection(BaseModel):
     inspection: Inspection
     history: list[HistoryEntry] = Field(default_factory=list)
     slot_jobs: dict[str, str] = Field(default_factory=dict)
+    conformity: ConformityRecord | None = None  # optional: files written before L5 sheets still load
 
 
 def tyre_slot(position: TyrePosition, part: TyrePart) -> str:
@@ -150,6 +169,7 @@ def _commit(
         inspection=inspection,
         history=history,
         slot_jobs={**stored.slot_jobs, slot: owner},
+        conformity=stored.conformity,
     )
 
 
@@ -200,7 +220,7 @@ def set_walkaround(
         return stored
     if action is HistoryAction.MANUAL_EDIT:
         value = updated(value, origin=Origin.MANUAL, meta=updated(value.meta, method="manual"))
-    return _commit(
+    committed = _commit(
         stored,
         slot=WALKAROUND_SLOT,
         job_id=job_id,
@@ -208,6 +228,11 @@ def set_walkaround(
         previous=stored.inspection.walkaround,
         inspection=updated(stored.inspection, walkaround=value),
     )
+    if (
+        action is HistoryAction.JOB_RESULT
+    ):  # a new engine result is a new sheet: any earlier signature is void
+        return clear_conformity(committed)
+    return committed
 
 
 def review_damage(
@@ -230,7 +255,20 @@ def review_damage(
         inspection=updated(stored.inspection, walkaround=updated(walk, damages=damages)),
         history=history,
         slot_jobs=dict(stored.slot_jobs),
+        conformity=stored.conformity,
     )
+
+
+def set_conformity(stored: StoredInspection, record: ConformityRecord) -> StoredInspection:
+    """Store (or replace) the conformity record. No history entry: history holds results and damages only."""
+    return stored.model_copy(update={"conformity": record})
+
+
+def clear_conformity(stored: StoredInspection) -> StoredInspection:
+    """Remove the conformity record; returns ``stored`` itself (nothing written) if there is none."""
+    if stored.conformity is None:
+        return stored
+    return stored.model_copy(update={"conformity": None})
 
 
 # ------------------------------------------------------------------------------------------------ store

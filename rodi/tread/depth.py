@@ -74,7 +74,7 @@ def estimate_depth(
     # coin top, that's physically impossible (coin stands on the groove floor) and
     # the raw value just got silently clamped to depth=rim_mm with no flag. Emit
     # one. When the coin also looks nearly circular (aspect >= 0.95) the root
-    # cause is near-top-down framing — surface the actionable tilt hint (D-022).
+    # cause is near-top-down framing — surface the actionable tilt hint (D-033).
     if band_px_signed < 0.0:
         if coin.ellipse.aspect_ratio >= 0.95:
             msg = (

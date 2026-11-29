@@ -1,0 +1,119 @@
+{
+  "title": "Hoja de recepción del vehículo",
+  "workshop_name": "Tu taller",
+  "date_text": "29/11/2026",
+  "plate": "1234ABC",
+  "fields": [
+    {
+      "label": "Matrícula",
+      "value": "1234ABC"
+    },
+    {
+      "label": "Fecha",
+      "value": "29/11/2026"
+    },
+    {
+      "label": "Vehículo",
+      "value": "Seat Ibiza"
+    },
+    {
+      "label": "Nº de orden",
+      "value": null
+    },
+    {
+      "label": "Color",
+      "value": null
+    },
+    {
+      "label": "Kilómetros",
+      "value": "12000 km"
+    },
+    {
+      "label": "Cliente",
+      "value": "Cliente Prueba"
+    },
+    {
+      "label": "Centro",
+      "value": "Tu taller"
+    }
+  ],
+  "is_mock": false,
+  "mock_banner": null,
+  "summary": "En la revisión de entrada se han registrado 2 desperfectos: 1 confirmado y 1 pendiente de verificar.",
+  "inconclusive_note": null,
+  "rows": [
+    {
+      "number": 1,
+      "damage_id": "d01",
+      "zone_text": "Puerta trasera derecha",
+      "damage_text": "Abolladura",
+      "status": "confirmed",
+      "status_label": "Confirmado",
+      "description": "Abolladura en la puerta.",
+      "severity_text": null,
+      "reliability_text": "Alta",
+      "seen_text": null,
+      "pending_explain": null,
+      "review_note": null,
+      "overview_ref": "frames/f1.jpg",
+      "crop_ref": "crops/c1.jpg",
+      "bbox": {
+        "x": 0.1,
+        "y": 0.2,
+        "w": 0.3,
+        "h": 0.2
+      },
+      "has_pin": true
+    },
+    {
+      "number": 3,
+      "damage_id": "d03",
+      "zone_text": "Paragolpes delantero",
+      "damage_text": "Rayada",
+      "status": "pending",
+      "status_label": "Pendiente de verificar",
+      "description": "Abolladura en la puerta.",
+      "severity_text": null,
+      "reliability_text": "Baja",
+      "seen_text": null,
+      "pending_explain": "No es concluyente: se comprobará en persona con el cliente.",
+      "review_note": null,
+      "overview_ref": null,
+      "crop_ref": null,
+      "bbox": null,
+      "has_pin": true
+    }
+  ],
+  "pins": [
+    {
+      "number": 1,
+      "x": 0.92,
+      "y": 0.6,
+      "status": "confirmed"
+    },
+    {
+      "number": 3,
+      "x": 0.5,
+      "y": 0.03,
+      "status": "pending"
+    }
+  ],
+  "hero_ref": null,
+  "clean_line": null,
+  "unseen_line": null,
+  "discarded_line": "1 detección descartada por recepción (nº 2).",
+  "discarded_count": 1,
+  "no_pin_note": null,
+  "conformity": {
+    "state": "signed",
+    "state_text": null,
+    "needs_pending_tick": true,
+    "accepted_pending": true,
+    "customer_name": "Cliente Prueba",
+    "receptionist_name": null,
+    "observations": null,
+    "signed_at_text": "29/11/2026 14:40"
+  },
+  "sheet_fingerprint": "8b061c0405d82a70aafa672b11eeba72cdffedced12671291368a44d1fa4e558",
+  "footer": "Hoja generada automáticamente a partir de la revisión de entrada. Los puntos «Pendiente de verificar» no están confirmados. No sustituye a un peritaje."
+}

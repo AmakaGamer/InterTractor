@@ -18,6 +18,8 @@ class ApiSettings(BaseSettings):
     cors_origins: list[str] = []
     # One JSON file per inspection. Created lazily by the store, never at import time.
     inspections_dir: Path = Path("data/inspections")
+    # Root of the L5 evidence frames/crops served by the artifacts route. None -> ``rodi.config.Settings.output_dir``.
+    artifacts_dir: Path | None = None
     # Uploaded photos/videos, stored under server-generated names.
     upload_dir: Path = Path("data/uploads")
     # Per-file size caps in MiB (guesses sized for phone photos / short walk-around clips).
@@ -30,6 +32,11 @@ class ApiSettings(BaseSettings):
     # Half-width (mm) of the interval stored for a hand-typed tread depth: the gauge resolution.
     # Value is a guess, to agree with B (tread owner); it decides when a typed depth is "near a threshold".
     manual_tread_uncertainty_mm: float = Field(default=0.5, gt=0)
+    # Customer-report branding (L4). None name -> the localised default "Tu taller"/"El teu taller".
+    report_workshop_name: str | None = Field(default=None, max_length=80)
+    # PNG/JPG logo; validated at render time and skipped if unreadable.
+    report_logo_path: Path | None = None
+    report_footer_note: str | None = Field(default=None, max_length=200)
 
 
 @lru_cache

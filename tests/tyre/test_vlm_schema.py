@@ -20,6 +20,7 @@ from rodi.tyre.vlm_schema import (
 _REGION = {"text": "205/55 R16 91V", "legibility": "clear", "confidence": 0.9}
 _VALID = {
     "sidewall_visible": True,
+    "text_rotation_deg": 0,
     "image_problems": ["glare"],
     "size_line": _REGION,
     "dot_line": None,

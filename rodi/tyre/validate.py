@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import re
 from collections import Counter
-from collections.abc import Hashable, Iterable, Sequence
+from collections.abc import Callable, Hashable, Iterable, Sequence
 from dataclasses import dataclass, replace
 from datetime import date
 from typing import Final, Literal, TypeAlias
@@ -51,8 +51,14 @@ DOT_REPAIR_FACTOR: Final[float] = (
 DISAGREE_OVERALL_FACTOR: Final[float] = (
     0.8  # any unresolved/majority disagreement (guess, calibrate at step 6)
 )
-CONFIRM_READS_FOR_OK: Final[int] = (
-    2  # independent reads that must agree on a value before status can be ok (until calibration at step 6)
+_SERVICE_FIELDS: Final[tuple[str, ...]] = (
+    "load_index", "load_index_dual", "load_kg", "load_kg_dual", "speed_symbol", "speed_kmh",
+)  # fmt: skip
+IMAGE_DOMINANCE_RATIO: Final[float] = (
+    2.0  # photos of one tyre disagree: a value needs 2x the summed confidence of any other (guess; D-025)
+)
+L2_OK_MIN_CONFIDENCE: Final[float] = (
+    0.55  # calibrated on the dev photos (D-030): no wrong size/DOT value at or above it; first error at 0.40
 )
 METHOD: Final[str] = "vlm_sidewall"
 
@@ -75,7 +81,8 @@ _PROBLEM_FLAG: Final[dict[ImageProblem, FlagCode]] = {
 }
 _DOUBT_FLAGS: Final[frozenset[FlagCode]] = frozenset({FlagCode.OCR_CORRECTION, FlagCode.PARSE_AMBIGUOUS})
 _DOT_WORD: Final[re.Pattern[str]] = re.compile(r"\bDOT\b", re.IGNORECASE)
-_BARE_DATE: Final[re.Pattern[str]] = re.compile(r"\d{4}")
+# A dot_line without the word DOT: a bare 4-digit date, or a TIN body (up to 4 short groups) ending in one.
+_BARE_DATE: Final[re.Pattern[str]] = re.compile(r"(?:[A-Z0-9]{1,6}\s+){0,4}\d{4}", re.IGNORECASE)
 _MARKINGS_CARRIER: Final[str] = (
     "205/55R16 91V"  # only spec.markings of the decoding are used, never this size
 )
@@ -189,9 +196,11 @@ def _size_group(region: TextRegion | None, factor: float, ref: date) -> GroupRes
 
 
 def _dot_text(region: TextRegion) -> tuple[str, bool]:
-    """Decodable text and whether the missing DOT keyword was repaired (only for a clear bare 4-digit date)."""
+    """Decodable text and whether the missing DOT keyword was repaired (bare date or TIN body ending in one)."""
     text = sanitize_text(region.text or "").strip()
-    if region.legibility is Legibility.CLEAR and not _DOT_WORD.search(text) and _BARE_DATE.fullmatch(text):
+    # clear or partial (unreadable regions never get here): partial is already capped by _cap(); measured on our
+    # dev photos, the model often marks a sharp DOT close-up as partial when the word DOT is outside the frame.
+    if not _DOT_WORD.search(text) and _BARE_DATE.fullmatch(text):
         return f"DOT {text}", True
     return text, False
 
@@ -366,6 +375,36 @@ def combine_reads(reads: Sequence[ImageDecoding]) -> ImageDecoding:
     )
 
 
+def _prefer_group(first: GroupResult, upright: GroupResult) -> GroupResult:
+    if first.parsed and upright.parsed and first.key == upright.key:
+        return _combine_group([first, upright])  # two views agree: corroborated (support 2)
+    if not upright.parsed:
+        return first
+    if not first.parsed:
+        return upright
+    flag = Flag(
+        code=FlagCode.READS_DISAGREE,
+        message="upright re-read differs from the first read",
+        field=upright.kind,
+    )
+    return _scaled(upright, MAJORITY_FACTOR, [flag])
+
+
+def prefer_upright(first: ImageDecoding, upright: ImageDecoding) -> ImageDecoding:
+    """Combine a read of the photo with a read of the same photo turned so its text is upright (D-028).
+
+    Agreement corroborates; on a conflict the upright read wins (it saw the text the right way up) but keeps
+    ``reads_disagree`` and a lower confidence; a group only one read parsed is taken from that read.
+    """
+    return ImageDecoding(
+        first.sidewall_visible or upright.sidewall_visible,
+        first.image_problems | upright.image_problems,
+        _prefer_group(first.size, upright.size),
+        _prefer_group(first.dot, upright.dot),
+        upright.markings if upright.markings.parsed else first.markings,
+    )
+
+
 # --------------------------------------------------------------------------- image-level quality (imageprep)
 _FLAG_PROBLEM: Final[dict[FlagCode, ImageProblem]] = {
     FlagCode.BLURRY: ImageProblem.BLURRY,
@@ -409,13 +448,100 @@ def _merge_single(items: Sequence[tuple[str, GroupResult]]) -> GroupResult:
     unparsed = [g for _, g in items if not g.parsed]
     if not parsed:
         return _carry([g for _, g in items])
+    if kind == "size" and len(parsed) > 1:
+        voted = _vote_size(parsed)
+        if voted is None:
+            flag = Flag(code=FlagCode.READS_DISAGREE, message="images disagree", field=kind)
+            return _carry([g for _, g in items], [flag])
+        kept = [f for g in unparsed for f in g.flags if f.code is FlagCode.READS_DISAGREE]
+        return replace(voted, flags=dedupe_flags((*voted.flags, *kept)))
     if len({g.key for g in parsed}) > 1:
         flag = Flag(code=FlagCode.READS_DISAGREE, message="images disagree", field=kind)
-        return _carry([g for _, g in items], [flag])
+        dominant = _dominant_value(parsed)
+        if dominant is None:
+            return _carry([g for _, g in items], [flag])
+        return _scaled(dominant[0], dominant[1], [flag])
     winner = _best(parsed)
     kept = [f for g in unparsed for f in g.flags if f.code is FlagCode.READS_DISAGREE]
     support = sum(g.support for g in parsed)  # agreeing images corroborate each other
     return replace(winner, flags=dedupe_flags((*winner.flags, *kept)), support=support)
+
+
+def _dominant(
+    groups: Sequence[GroupResult], key: Callable[[GroupResult], Hashable]
+) -> tuple[list[GroupResult], float] | None:
+    """Groups sharing the value whose summed confidence is >= ``IMAGE_DOMINANCE_RATIO`` x any other's, + its share.
+
+    One bad photo of a tyre (too far, glare) must not veto the good ones; a close call gives None.
+    """
+    by_key: dict[Hashable, list[GroupResult]] = {}
+    for g in groups:
+        by_key.setdefault(key(g), []).append(g)
+    scores = sorted(((sum(g.confidence for g in gs), k) for k, gs in by_key.items()), key=lambda t: -t[0])
+    top, top_key = scores[0]
+    second = scores[1][0] if len(scores) > 1 else 0.0
+    total = sum(score for score, _ in scores)
+    if top <= 0 or top < IMAGE_DOMINANCE_RATIO * second:
+        return None
+    return by_key[top_key], top / total
+
+
+def _dominant_value(parsed: Sequence[GroupResult]) -> tuple[GroupResult, float] | None:
+    """Whole-key vote (DOT): the dominant value's best group, with support summed over agreeing images."""
+    found = _dominant(parsed, lambda g: g.key)
+    if found is None:
+        return None
+    agreeing, share = found
+    return replace(_best(agreeing), support=sum(g.support for g in agreeing)), share
+
+
+def _spec(g: GroupResult) -> TyreSpec:
+    if not isinstance(g.value, TyreSpec):
+        raise TypeError("size group without a TyreSpec value")
+    return g.value
+
+
+def _core_key(g: GroupResult) -> Hashable:
+    s = _spec(g)
+    return (s.vehicle_class, s.width_mm, s.aspect_ratio, s.construction, s.rim_in)
+
+
+def _service_key(g: GroupResult) -> Hashable:
+    s = _spec(g)
+    return (s.load_index, s.load_index_dual, s.speed_symbol)
+
+
+def _without_service(g: GroupResult) -> GroupResult:
+    """The same size with load index and speed symbol removed (photos disagree on them)."""
+    spec = _spec(g).model_copy(update=dict.fromkeys(_SERVICE_FIELDS) | {"speed_is_minimum": False})
+    spec = spec.model_copy(update={"normalized": render_normalized(spec)})
+    conf = {k: v for k, v in g.field_confidence.items() if k not in _SERVICE_FIELDS}
+    return replace(g, key=spec.normalized, value=spec, field_confidence=conf)
+
+
+def _vote_size(parsed: Sequence[GroupResult]) -> GroupResult | None:
+    """Size over several images, voted in two tiers (D-026): the core size, then load index + speed symbol.
+
+    Only images that agree on the core vote on the service description, and an image that shows no service
+    description does not vote against one. A service conflict without a dominant value drops only those fields.
+    """
+    core = _dominant(parsed, _core_key)
+    if core is None:
+        return None
+    agreeing, core_share = core
+    shown = [g for g in agreeing if _service_key(g) != (None, None, None)]
+    service = _dominant(shown, _service_key) if shown else None
+    if service is not None:
+        supporters, service_share = service
+        winner = replace(_best(supporters), support=sum(g.support for g in supporters))
+    else:
+        service_share = 1.0
+        winner = replace(_without_service(_best(agreeing)), support=sum(g.support for g in agreeing))
+    disagree = core_share < 1.0 or service_share < 1.0 or (bool(shown) and service is None)
+    if not disagree:
+        return winner
+    flag = Flag(code=FlagCode.READS_DISAGREE, message="images disagree", field="size")
+    return _scaled(winner, core_share * service_share, [flag])
 
 
 def _merge_markings(items: Sequence[tuple[str, GroupResult]]) -> GroupResult:
@@ -510,21 +636,27 @@ def _field_confidence(merged: MergedTyre) -> dict[str, float]:
     return out
 
 
-def _corroborated(merged: MergedTyre) -> bool:
-    """Every parsed size/DOT value was seen by ``CONFIRM_READS_FOR_OK`` independent reads (or agreeing images)."""
-    return all(g.support >= CONFIRM_READS_FOR_OK for g in (merged.size, merged.dot) if g.parsed)
+def _blocks_ok(flag: Flag, merged: MergedTyre) -> bool:
+    """Flags that keep an L2 result from ``ok`` (D-030). A DOT that is simply not in the photo(s) does not: it is
+    reported as missing (the DOT is on one side of the tyre only). A DOT read but omitted by some read still does."""
+    if flag.code is FlagCode.FIELD_MISSING and flag.field == "dot" and not merged.dot.parsed:
+        return False
+    return flag.code in policy.BLOCKING_FLAGS or flag.code in (FlagCode.READS_DISAGREE, FlagCode.OTHER)
 
 
 def _is_ok(merged: MergedTyre, confidence: float, flags: Sequence[Flag]) -> bool:
-    blocked = any(f.code in (FlagCode.READS_DISAGREE, FlagCode.OTHER) for f in flags)
-    return merged.size.parsed and not blocked and _corroborated(merged) and policy.is_ok(confidence, flags)
+    """ok = a size was read, nothing blocks, and the calibrated confidence reaches ``L2_OK_MIN_CONFIDENCE``."""
+    blocked = any(_blocks_ok(f, merged) for f in flags)
+    partial = any(g.parsed and g.legibility is Legibility.PARTIAL for g in (merged.size, merged.dot))
+    return merged.size.parsed and confidence >= L2_OK_MIN_CONFIDENCE and not blocked and not partial
 
 
 def _verification_reason(merged: MergedTyre, flags: Sequence[Flag]) -> str:
-    blocking = policy.BLOCKING_FLAGS | {FlagCode.READS_DISAGREE, FlagCode.OTHER}
-    causes = {f.code.value for f in flags if f.code in blocking}
-    if not _corroborated(merged):
-        causes.add("single uncorroborated read")
+    causes = {f.code.value for f in flags if _blocks_ok(f, merged)}
+    if any(g.parsed and g.legibility is Legibility.PARTIAL for g in (merged.size, merged.dot)):
+        causes.add("partly legible")
+    if not merged.size.parsed:
+        causes.add("size not read")
     return "needs verification: " + ", ".join(sorted(causes) or ["low confidence"])
 
 
@@ -561,8 +693,6 @@ def build_result(
     if any(f.code is FlagCode.READS_DISAGREE for f in flags):
         confidence = round(confidence * DISAGREE_OVERALL_FACTOR, 2)
     ok = _is_ok(merged, confidence, flags)
-    if not _corroborated(merged):  # a single uncorroborated read is never reported as ok
-        confidence = min(confidence, round(policy.OK_MIN_CONFIDENCE - 0.01, 2))
     reason = None if ok else _verification_reason(merged, flags)
     return TyreCodeResult(status=Status.OK if ok else Status.LOW_CONFIDENCE, confidence=confidence,
                           needs_verification=not ok, reason=reason, spec=spec, field_confidence=fc,

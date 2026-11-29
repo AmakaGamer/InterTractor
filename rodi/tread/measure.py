@@ -3,7 +3,7 @@
 Entry point: :func:`measure_tread`.
 
 v1 scope (plan section 2 "Hand-off notes"):
-  - Per-image: quality gate -> preprocess -> coin-first ROI (D-022) -> depth.
+  - Per-image: quality gate -> preprocess -> coin-first ROI (D-033) -> depth.
   - Falls back to the global groove detector when no coin is detected.
   - If no coin found for a zone -> UNMEASURABLE + REFERENCE_NOT_FOUND.
   - Any per-image exception -> ERROR-status zone entry in meta; never raises out.
@@ -59,12 +59,12 @@ _OK_U_THRESHOLD_MM: float = 0.5
 # synthetic fixtures (a_px ~= 40) keep the 50-px behaviour; real 12 MP photos
 # (a_px ~= 220-300) get a slab of ~160-220 px, matching how far a coin can sit
 # off the groove axis once perspective and hand tilt are included.
-# Source: plan section 3 step 1 + D-021 (real-photo calibration on data/own/tread/coin_examples).
+# Source: plan section 3 step 1 + D-032 (real-photo calibration on data/own/tread/coin_examples).
 _COIN_GROOVE_SLAB_FLOOR_PX: float = 50.0
 _COIN_GROOVE_SLAB_FRAC: float = 0.75
 
 # Minimum coin score to accept as a groove anchor in the coin-first path.
-# Source: D-022 -- scores on 17 real photos range 0.51-0.75; the real coin is
+# Source: D-033 -- scores on 17 real photos range 0.51-0.75; the real coin is
 # always above 0.5 but spurious hand/alloy-wheel circles also rank in that band,
 # so we trust the detector's score ordering (highest first) and take at most
 # two candidates per image (fewer than there are zones; the third is skipped).
@@ -144,7 +144,7 @@ def _find_coin_for_groove(
     """Return the highest-scoring coin whose x-centre is within the groove slab.
 
     Fallback helper for the global-groove path only. The coin-first path
-    (D-022) does not call this.
+    (D-033) does not call this.
 
     Returns None if no coin candidate is close enough to the groove axis.
     """
@@ -235,7 +235,7 @@ def _process_one_image(
 ) -> dict[TreadZone, ZoneDepth | None]:
     """Run stages 1-6 on one pre-validated (non-blocking) image.
 
-    Primary path (D-022): detect coins; for each accepted coin, build a
+    Primary path (D-033): detect coins; for each accepted coin, build a
     coin-first groove ROI, derive the scale, estimate the depth.
 
     Fallback path: if no coin is detected, run the global groove detector and

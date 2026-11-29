@@ -1,0 +1,112 @@
+{
+ "lang": "ca",
+ "title": "Informe de pneumàtics",
+ "workshop_name": "Taller Demo",
+ "date_label": "Data",
+ "date_text": "28/11/2026",
+ "plate_label": "Matrícula",
+ "plate": "1234ABC",
+ "is_mock": false,
+ "mock_banner": null,
+ "recommendation_title": "Recomanació",
+ "axles": [
+  {
+   "axle": "front",
+   "title": "Eix davanter",
+   "state": "ok",
+   "state_label": "Correcte",
+   "headline": "Eix davanter: Correcte",
+   "sentences": [
+    "Tot correcte en aquest eix"
+   ],
+   "positions": [],
+   "needs_verification": false
+  },
+  {
+   "axle": "rear",
+   "title": "Eix posterior",
+   "state": "change",
+   "state_label": "Canviar",
+   "headline": "Eix posterior: Canviar",
+   "sentences": [
+    "Canvieu les dues rodes de l'eix",
+    "Es canvien per parelles perquè el cotxe freni i agafi igual",
+    "Per verificar al taller abans de decidir"
+   ],
+   "positions": [
+    "RL",
+    "RR"
+   ],
+   "needs_verification": true
+  }
+ ],
+ "tyres_title": "Roda",
+ "tyre_columns": [
+  "Roda",
+  "Profunditat",
+  "Estat",
+  "Fiabilitat",
+  "Mida",
+  "Edat"
+ ],
+ "tyres": [
+  {
+   "position": "FL",
+   "position_label": "Davantera esquerra",
+   "depth_text": "4,8 mm",
+   "state": "ok",
+   "state_label": "Correcte",
+   "reliability_label": "Mesurat",
+   "needs_verification": false,
+   "size_text": "205/55 R16 91V · càrrega màx. 615 kg · fins a 240 km/h",
+   "age_text": "Edat no disponible",
+   "unmeasured_text": null
+  },
+  {
+   "position": "FR",
+   "position_label": "Davantera dreta",
+   "depth_text": "4,5 mm",
+   "state": "ok",
+   "state_label": "Correcte",
+   "reliability_label": "Mesurat",
+   "needs_verification": false,
+   "size_text": "205/55 R16 91V · càrrega màx. 615 kg · fins a 240 km/h",
+   "age_text": "Edat no disponible",
+   "unmeasured_text": null
+  },
+  {
+   "position": "RL",
+   "position_label": "Posterior esquerra",
+   "depth_text": "2,7 mm",
+   "state": "change",
+   "state_label": "Canviar",
+   "reliability_label": "Mesurat",
+   "needs_verification": false,
+   "size_text": "205/55 R16 91V · càrrega màx. 615 kg · fins a 240 km/h",
+   "age_text": "Edat no disponible",
+   "unmeasured_text": null
+  },
+  {
+   "position": "RR",
+   "position_label": "Posterior dreta",
+   "depth_text": "2,9 mm",
+   "state": "change",
+   "state_label": "Canviar",
+   "reliability_label": "Per verificar",
+   "needs_verification": true,
+   "size_text": "205/55 R16 91V · càrrega màx. 615 kg · fins a 240 km/h",
+   "age_text": "Edat no disponible",
+   "unmeasured_text": null
+  }
+ ],
+ "notes": [],
+ "legend_title": "Què significa cada color",
+ "legend": [
+  "Correcte: 4,0 mm o més",
+  "Planificar: entre 3,0 i 4,0 mm",
+  "Canviar: entre 1,6 i 3,0 mm",
+  "Il·legal: menys d'1,6 mm (mínim legal)",
+  "Mesurat: lectura clara. Estimat: lectura aproximada. Per verificar: confirmeu-ho al taller."
+ ],
+ "footer": "Informe orientatiu; la decisió final la pren el taller després de revisar el vehicle."
+}

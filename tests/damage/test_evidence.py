@@ -11,6 +11,7 @@ import pytest
 
 from rodi.contracts import BBox, Evidence, FlagCode
 from rodi.damage.evidence import (
+    PAD_COLOUR_BGR,
     ArtifactWriter,
     build_evidence,
     choose_hero,
@@ -61,7 +62,16 @@ def test_corner_bbox_centre_preserved_after_padding() -> None:
     assert tuple(crop[cy - y0, cx - x0]) == (10, 200, 30)
     assert x0 + side / 2 == pytest.approx(cx, abs=0.5)
     assert y0 + side / 2 == pytest.approx(cy, abs=0.5)
-    assert tuple(crop[0, 0]) == (10, 200, 30)  # replicated edge
+    assert tuple(crop[0, 0]) == PAD_COLOUR_BGR  # outside the frame: flat grey, never smeared edge pixels
+
+
+def test_padding_outside_the_frame_has_no_streaks() -> None:
+    rng = np.random.default_rng(0)
+    img = rng.integers(0, 255, size=(H, W, 3), dtype=np.uint8)  # busy edges would smear if replicated
+    crop = make_crop(img, BBox(x=0.95, y=0.9, w=0.05, h=0.1))
+    x0, y0, side = crop_box(BBox(x=0.95, y=0.9, w=0.05, h=0.1), W, H)
+    outside = crop[:, W - x0 :] if x0 + side > W else crop[H - y0 :, :]
+    assert outside.size and np.all(outside == PAD_COLOUR_BGR)
 
 
 def test_bbox_at_far_corner() -> None:

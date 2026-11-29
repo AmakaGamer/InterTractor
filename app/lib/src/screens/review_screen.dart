@@ -25,12 +25,16 @@ class ReviewScreen extends StatefulWidget {
     super.key,
     required this.controller,
     required this.onFinalize,
+    this.onOpenIntake,
   });
 
   final InspectionController controller;
 
   /// Called when the receptionist taps "Finalizar" (only possible with no upload in flight).
   final VoidCallback onFinalize;
+
+  /// Shortcut to the intake sheet; shown once a usable walk-around result exists.
+  final VoidCallback? onOpenIntake;
 
   @override
   State<ReviewScreen> createState() => _ReviewScreenState();
@@ -226,6 +230,21 @@ class _ReviewScreenState extends State<ReviewScreen> {
                 damages,
                 items,
               ),
+              if (widget.onOpenIntake != null &&
+                  inspection?.walkaround != null &&
+                  !inspection!.walkaround!.status.needsManualEntry)
+                Padding(
+                  padding: const EdgeInsets.only(top: 8),
+                  child: FilledButton.tonalIcon(
+                    key: const Key('openIntake'),
+                    onPressed: widget.onOpenIntake,
+                    icon: const Icon(Icons.assignment_outlined),
+                    label: const Text(Strings.reviewOpenIntake),
+                    style: FilledButton.styleFrom(
+                      minimumSize: const Size.fromHeight(52),
+                    ),
+                  ),
+                ),
               const SizedBox(height: 80),
             ],
           ),

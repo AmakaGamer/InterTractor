@@ -8,7 +8,7 @@ says so (`unmeasurable` + reason) and the app offers manual entry. Nothing is gu
 | Level | What | Status | Code |
 |---|---|---|---|
 | 1 | Tyre code from text (`205/55 R16 91V`, DOT, XL/M+S…) | done, deterministic parser + full load/speed tables | `rodi/tyre/` |
-| 2 | Tyre code from a sidewall photo | done, vision LLM validated by the L1 parser; accuracy not yet measured | `rodi/tyre/sidewall.py` |
+| 2 | Tyre code from a sidewall photo | done, vision LLM validated by the L1 parser; held-out photos: width 83 %, rim 92 %, load index 42 %, 0 % confident-wrong (see below) | `rodi/tyre/sidewall.py` |
 | 3 | Tread depth, 3 zones per tyre | _B: fill in_ | `rodi/tread/` |
 | 4 | Customer report | _C: fill in_ | `rodi/report/`, `app/` |
 | 5 | 360° video → damage intake sheet | done, F1 0.61 on RODI's 5 sample cars (see below) | `rodi/damage/` |
@@ -28,10 +28,11 @@ Python ≥ 3.11. No GPU needed. Without API keys, L1 works fully; L2/L5 return `
 | Variable | Meaning |
 |---|---|
 | `GEMINI_API_KEY`, `OPENAI_API_KEY` | provider keys (only the ones you use) |
-| `RODI_VLM_PROVIDER` | `gemini` (default) or `openai` |
+| `RODI_VLM_PROVIDER` | `openai` (use this, D-029; set `RODI_VLM_MODEL=gpt-5.4-mini`) or `gemini` (code default, not validated) |
 | `RODI_VLM_MODEL` | model id for that provider (never hardcoded; see "AI services used") |
 | `RODI_VLM_FALLBACK_PROVIDER`, `RODI_VLM_FALLBACK_MODEL` | optional second provider used automatically when the first is down (empty = none) |
 | `RODI_LLM_CACHE_DIR` | disk cache of model answers (default `data/cache/llm`, gitignored); a cache hit needs no network |
+| `RODI_L2_READ_STRATEGY` | L2 reads per photo: `overview_tiles_upright` (default: one call with an overview + full-resolution tiles, and a second call on the photo turned upright when its text is turned by ≥ 20°, D-028), `overview_tiles` (first call only, D-024), `baseline` (adds a CLAHE re-read and a tie-break call), `overview`, `no_tiebreak`, `verify_always`; compared by `eval/l1l2_eval.py --variant` |
 | `RODI_L5_CONDITION_CHECK` | experimental extra L5 call for faded lamps / missing hubcaps (default off; it did not help, see `docs/experiments/l5.md`) |
 
 ## Correction script (how levels 1–3 and 5 are graded)
@@ -76,34 +77,62 @@ marked `origin: "mock"`: never use it for grading.
 - **L1**: a deterministic parser for size, load index (with kg), speed symbol (with km/h), construction, DOT week/year
   and tyre age, markings (XL, RF, ZR, M+S, 3PMSF, LT, C…). Unknown or impossible values give `unmeasurable` with the
   reason, never a fix-up.
-- **L2**: the sidewall photo goes to a vision model with a structured-output schema; the transcription is then
-  re-checked by the L1 parser and cross-field rules, and confidence drops when they disagree. Unreadable → manual entry.
+- **L2**: each sidewall photo passes an input gate (format, size, EXIF rotation, HEIC; blur, exposure, glare and
+  resolution measured as flags), then one vision-model call sees an overview of the photo plus full-resolution tiles
+  and returns the size line, the DOT line, the markings and the angle by which the text is turned. Sidewall text
+  follows the circle, so it is often vertical, upside down or slanted: when the turn is 20° or more, the
+  full-resolution photo is rotated by that angle (any angle) and read again; two agreeing reads corroborate each
+  other, and on a conflict the upright read wins but is flagged (D-028). Every region is re-checked by the
+  L1 parser: an impossible value (week 54, unknown speed symbol, `?` in the text) is rejected, never repaired; a
+  DOT close-up without the word "DOT" is still decoded, with lower confidence and a flag. With several photos of one
+  tyre (app flow), the size is voted in two tiers (core size, then load/speed among the photos that agree on it), so
+  one bad photo cannot veto the good ones (D-025, D-026). Unreadable → `unmeasurable` with the reason → manual entry.
+  Accuracy on our own labelled set (17 tyres, 60 photos, taken by us with a phone, mostly in a car park at night; 12 tyres used for
+  tuning, 5 held out). **Held-out, per photo (17 photos, measured once): width 83 %, aspect ratio 83 %, rim 92 %,
+  speed symbol 58 %, load index 42 %** (DOT: 0 of 2, both rotated 90° in the photo; measured before the upright
+  re-read, which targets exactly that). Tuning set, per photo, with the upright re-read: width 81 %, rim 84 %, speed
+  symbol 59 %, load index 59 %, DOT week 60 % / year 56 %; per tyre with all its photos: width 83 %, rim 83 %, speed
+  symbol 64 %, DOT week 71 %. **0 % confident-wrong**: no
+  wrong value is ever given with confidence ≥ 0.85; when the model is unsure the field is left empty. A result is `ok` (no receptionist check needed for size and DOT) at confidence ≥ 0.55, a threshold calibrated on our photos (first wrong value at 0.40); on the tuning set 6 of 43 photos are `ok`, all right (D-030). Experiment
+  history: `docs/experiments/l2.md`; labels format and capture protocol: `docs/sidewall-capture.md`.
 - **L3** (tread depth, the tie-breaker): three zones per tyre (`inner`, `centre`, `outer`), mm + uncertainty + status.
-  Capture: 1–3 phone photos per tyre, top-down + grazing-torch, **€1 coin edge-down in the groove** as reference —
-  protocol in [docs/capture-protocol.md](docs/capture-protocol.md). Every image passes through
-  [rodi/tread/quality.py](rodi/tread/quality.py) (Laplacian-variance sharpness, exposure, glare, resolution) and
-  unusable photos surface as flags on the `TreadResult`, never as a crash. Measurement pipeline: stage-wise,
-  synthetic-fixture-tested (coin detector, depth estimator in place; full pipeline wiring in progress).
-  Eval harness [eval/l3_eval.py](eval/l3_eval.py) reports MAE overall and per zone, bias, % ≤ 0.5 mm and ≤ 1.0 mm,
-  worst 5, and the share of `unmeasurable` outputs over leave-one-tyre-out splits. Accuracy log:
-  [docs/experiments/l3.md](docs/experiments/l3.md). Run just L3 once labels exist:
+  Capture: 1–3 phone photos per tyre, **€1 or €2 coin edge-down in the groove** as reference, phone tilted ~30° from
+  vertical (D-033 — strict top-down shots collapse the parallax cue and saturate at the rim thickness) — protocol in
+  [docs/capture-protocol.md](docs/capture-protocol.md). Every image passes through
+  [rodi/tread/quality.py](rodi/tread/quality.py) (Laplacian-variance sharpness re-calibrated against real phone
+  shots per D-032, exposure, glare, resolution) and unusable photos surface as flags on the `TreadResult`, never as
+  a crash. Measurement pipeline: scale-aware gold-HSV + HoughCircles coin detector (17/17 on our real photos,
+  D-032), coin-first ROI that bypasses the global groove detector when a coin is present (D-033), visible-rim-band
+  depth estimator, per-tyre aggregator. Known floor: the single-coin method saturates at `CoinSpec.rim_mm` (~3.5 mm
+  for €1, ~3.0 mm for €2); all six zones of our 2-tyre labelled set sit above that floor (4.4–5.5 mm), so the
+  pipeline honestly reports `VALUE_CLAMPED` on each — a method limit, not a bug. Eval harness
+  [eval/l3_eval.py](eval/l3_eval.py) reports MAE overall and per zone, bias, % ≤ 0.5 mm and ≤ 1.0 mm, worst 5, and
+  the share of `unmeasurable` outputs over leave-one-tyre-out splits. Accuracy log:
+  [docs/experiments/l3.md](docs/experiments/l3.md). Run just L3:
   `python -m eval.l3_eval --labels data/own/tread/labels.csv --photos-root data/own/tread`.
 - **L5**: sharp frames are sampled from the video (OpenCV, blur measured against the video's own median), sent in
   batches to a vision model (one survey call, detect calls, and verify calls on the best crops), then aggregated
   deterministically: votes across frames, merging of one damage seen under different labels or sides, side from
   image geometry, and a status per item: `confirmed` only with ≥ 2 agreeing frames and a positive verification,
   otherwise `pending_verification`, as in RODI's own sheets. Each item has its best frame and a crop as evidence, a pin on
-  the top-down diagram, and "clean" and "not seen" zones are listed. The receptionist confirms or rejects each item in
+  the top-down diagram, and "clean" and "not seen" zones are listed (bonnet and roof are never declared clean: a
+  walk-around sees them at a grazing angle, D-022). The receptionist confirms or rejects each item in
   the app before the PDF is produced.
   Current accuracy on RODI's 5 sample videos (zone + time matching against their intake lists): **F1 0.61**
   (precision 0.63, recall 0.59), **recall 0.73 on high-confidence damages**, 0.67 on the car held out from tuning.
   Experiment history: `docs/experiments/l5.md`.
+  **Extra: check-in vs check-out.** `python -m rodi.cli diff checkin.json checkout.json` (two L5 result JSONs)
+  prints a `WalkaroundDiff`: matched damages, new ones, ones no longer seen. Matching is by zone (same or
+  adjacent panel, compatible side) and damage kind, choosing the assignment with the most matches, since a wrong
+  "new damage" claim is the costly error. A new damage in a zone that check-in did not see clean is listed but
+  marked as not verifiable, and so is an item the receptionist had rejected at check-in that is detected again.
+  If either walk-around failed, no comparison is claimed (D-021).
 
 ## AI services used (mandatory declaration)
 | Service | Used for | Model / version | Notes |
 |---|---|---|---|
-| Google Gemini API (`google-genai` 3.6.1) | L2 sidewall reading, L5 damage survey/detect/verify | id from `RODI_VLM_MODEL`; proposed `gemini-3.6-flash` | default provider; structured JSON output, temperature 0 |
-| OpenAI API (`openai` 3.60.0, Responses API) | same calls, as automatic fallback or chosen provider | `gpt-5.4-mini` (verified live 2026-11-28) | strict JSON-schema output; used for all our recorded L5 results because Gemini returned 503 that day |
+| Google Gemini API (`google-genai` 3.6.1) | supported for L2/L5, **not used** in our results or demo | `gemini-3.6-flash` via `RODI_VLM_PROVIDER=gemini` (reachable 2026-11-28, D-020) | not validated on our evals (quota/503 on the measuring days); D-029 keeps it off until it is |
+| OpenAI API (`openai` 3.60.0, Responses API) | L2 sidewall reading, L5 damage survey/detect/verify | `gpt-5.4-mini` via `RODI_VLM_PROVIDER=openai` + `RODI_VLM_MODEL` (D-029) | **primary**: every L2/L5 number in this README was measured with it; strict JSON-schema output, temperature 0 |
 | _B: L3 services, if any_ | | | |
 | _C: report/PDF services, if any_ | | | |
 

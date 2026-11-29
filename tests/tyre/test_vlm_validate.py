@@ -10,6 +10,7 @@ from hypothesis import strategies as st
 
 from rodi.contracts import Flag, FlagCode, Meta, Status, TyreCodeResult, TyreMarking
 from rodi.tyre.validate import (
+    L2_OK_MIN_CONFIDENCE,
     METHOD,
     ImageDecoding,
     apply_image_quality,
@@ -49,6 +50,7 @@ def read(
         size_line=as_region(size),
         dot_line=as_region(dot),
         markings=[region(m) for m in markings or []],
+        text_rotation_deg=0,
     )
 
 
@@ -109,9 +111,10 @@ def test_dot_only_photo_is_low_confidence_with_only_dot() -> None:
     assert any(f.code is FlagCode.FIELD_MISSING and f.field == "size" for f in res.flags)
 
 
-def test_size_only_photo_is_low_confidence() -> None:
+def test_size_only_photo_can_be_ok_with_the_dot_reported_missing() -> None:
+    """D-030: the DOT is on one side only; its absence is reported, it does not block the size."""
     res = result([dec(dot=None)])
-    assert res.status is Status.LOW_CONFIDENCE and res.spec is not None and res.spec.dot is None
+    assert res.status is Status.OK and res.spec is not None and res.spec.dot is None
     assert any(f.code is FlagCode.FIELD_MISSING and f.field == "dot" for f in res.flags)
 
 
@@ -183,9 +186,10 @@ def test_blurry_flagged_image_caps_confidence() -> None:
     assert blurry.confidence < sure.confidence and FlagCode.BLURRY in codes(blurry)
 
 
-def test_partial_legibility_caps_field_confidence() -> None:
+def test_partial_legibility_caps_field_confidence_and_is_never_ok() -> None:
     res = result([dec(size=region(SIZE, Legibility.PARTIAL, 0.99))])
     assert res.field_confidence["width_mm"] <= 0.6 and res.status is Status.LOW_CONFIDENCE
+    assert "partly legible" in (res.reason or "")
 
 
 def test_majority_of_three_wins_with_penalty_and_reads_disagree() -> None:
@@ -309,6 +313,7 @@ def test_arbitrary_region_text_never_crashes_and_result_validates(
             size_line=TextRegion(text=size, legibility=leg, confidence=0.9),
             dot_line=TextRegion(text=dot, legibility=leg, confidence=0.9),
             markings=[TextRegion(text=m, legibility=leg, confidence=0.9) for m in marks],
+            text_rotation_deg=0,
         )
         decoded = decode_read(r, reference_date=REF)
         needs_reread(decoded)
@@ -343,12 +348,16 @@ def test_markings_common_to_all_reads_are_kept() -> None:
     assert res.status is Status.OK and FlagCode.READS_DISAGREE not in codes(res)
 
 
-def test_single_uncorroborated_read_is_capped_at_low_confidence() -> None:
-    """Deliberate spec change: ok needs CONFIRM_READS_FOR_OK agreeing reads."""
+def test_single_clear_confident_read_can_be_ok() -> None:
+    """Deliberate spec change (D-030): ok is a calibrated confidence threshold, a second read is not required."""
     alone = result([dec()], corroborate=False)
-    assert alone.status is Status.LOW_CONFIDENCE and alone.needs_verification
-    assert "uncorroborated" in (alone.reason or "") and alone.confidence < 0.85
-    assert result([dec(), dec()]).status is Status.OK
+    assert alone.status is Status.OK and not alone.needs_verification and alone.reason is None
+    assert alone.confidence >= L2_OK_MIN_CONFIDENCE
+
+
+def test_low_confidence_single_read_is_not_ok() -> None:
+    res = result([dec(size=region(SIZE, confidence=0.5), dot=region(DOT, confidence=0.5))], corroborate=False)
+    assert res.confidence < L2_OK_MIN_CONFIDENCE and res.status is Status.LOW_CONFIDENCE
 
 
 def test_two_agreeing_images_corroborate_each_other() -> None:
@@ -377,3 +386,80 @@ def test_model_dark_bright_far_problems_are_penalised() -> None:
 def test_quality_flags_map_to_problems() -> None:
     flags = [Flag(code=c) for c in (FlagCode.BLURRY, FlagCode.GLARE, FlagCode.UNDEREXPOSED, FlagCode.OTHER)]
     assert quality_problems(flags) == {ImageProblem.BLURRY, ImageProblem.GLARE, ImageProblem.TOO_DARK}
+
+
+def test_tin_body_without_dot_word_is_repaired_and_flagged() -> None:
+    # The word DOT is often outside the frame of a DOT close-up; the TIN body ending in the date is still a DOT.
+    res = result([dec(size=None, dot="1T5 1K 0J3X 1725")])
+    assert res.spec is not None and res.spec.dot is not None
+    assert (res.spec.dot.week, res.spec.dot.year) == (17, 2025)
+    assert FlagCode.OTHER in codes(res)
+    assert res.status is Status.LOW_CONFIDENCE
+
+
+def test_partial_dot_line_without_date_digits_is_not_repaired() -> None:
+    res = result([dec(size=None, dot="1T5 1K 0J3X")])
+    assert res.spec is None or res.spec.dot is None or res.spec.dot.week is None
+
+
+def test_partial_bare_date_is_repaired_with_lower_confidence_than_clear() -> None:
+    partial = result([dec(size=None, dot=region("0125", Legibility.PARTIAL, 0.7))])
+    clear = result([dec(size=None, dot=region("0125", Legibility.CLEAR, 0.7))])
+    assert partial.spec is not None and partial.spec.dot is not None
+    assert (partial.spec.dot.week, partial.spec.dot.year) == (1, 2025)
+    assert partial.field_confidence["dot.year"] < clear.field_confidence["dot.year"]
+
+
+def test_unreadable_bare_date_is_never_repaired() -> None:
+    res = result([dec(size=None, dot=region("0125", Legibility.UNREADABLE, 0.7))])
+    assert res.spec is None or res.spec.dot is None
+
+
+def test_two_agreeing_photos_outvote_one_weak_conflicting_photo() -> None:
+    good = dec(size=region(SIZE, confidence=0.9), dot=None)
+    far = dec(size=region("205/65 R16 91V", Legibility.PARTIAL, 0.4), dot=None)
+    res = result([good], [good], [far], names=["a.jpg", "b.jpg", "far.jpg"])
+    assert res.spec is not None and (res.spec.width_mm, res.spec.aspect_ratio) == (205, 55)
+    assert FlagCode.READS_DISAGREE in codes(res)
+    assert res.status is not Status.OK  # a disagreement is never silently ok
+    clean = result([good], [good], names=["a.jpg", "b.jpg"])
+    assert res.field_confidence["width_mm"] < clean.field_confidence["width_mm"]
+
+
+def test_close_call_between_photos_still_gives_no_size() -> None:
+    a = dec(size=region(SIZE, confidence=0.8), dot=None)
+    b = dec(size=region("225/45 R17 94W", confidence=0.6), dot=None)
+    res = result([a], [b], names=["a.jpg", "b.jpg"])
+    assert res.spec is None or res.spec.width_mm is None
+    assert FlagCode.READS_DISAGREE in codes(res)
+
+
+def test_photo_without_load_and_speed_does_not_vote_against_one_that_shows_them() -> None:
+    bare = dec(size=region("205/55 R16", confidence=0.9), dot=None)
+    full = dec(size=region(SIZE, confidence=0.9), dot=None)
+    res = result([bare], [full], names=["a.jpg", "b.jpg"])
+    assert res.spec is not None and res.spec.normalized == "205/55 R16 91V"
+    assert FlagCode.READS_DISAGREE not in codes(res)
+
+
+def test_service_conflict_drops_only_load_and_speed() -> None:
+    a = dec(size=region("195/55 R16 87V", confidence=0.8), dot=None)
+    b = dec(size=region("195/55 R16 87T", confidence=0.8), dot=None)
+    res = result([a], [b], names=["a.jpg", "b.jpg"])
+    assert res.spec is not None and (res.spec.width_mm, res.spec.aspect_ratio, res.spec.rim_in) == (
+        195,
+        55,
+        16.0,
+    )
+    assert res.spec.load_index is None and res.spec.speed_symbol is None and res.spec.speed_kmh is None
+    assert "load_index" not in res.field_confidence and "speed_symbol" not in res.field_confidence
+    assert FlagCode.READS_DISAGREE in codes(res) and res.status is not Status.OK
+
+
+def test_core_size_outvotes_a_weak_photo_and_keeps_the_agreeing_load_index() -> None:
+    good = dec(size=region(SIZE, confidence=0.9), dot=None)
+    far = dec(size=region("205/65 R16 91V", Legibility.PARTIAL, 0.3), dot=None)
+    bare = dec(size=region("205/55 R16", confidence=0.9), dot=None)
+    res = result([good], [far], [bare], names=["a.jpg", "far.jpg", "c.jpg"])
+    assert res.spec is not None and res.spec.normalized == "205/55 R16 91V"
+    assert FlagCode.READS_DISAGREE in codes(res)

@@ -19,7 +19,9 @@ from starlette.datastructures import Headers
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from rodi.api.errors import error_response, register_error_handlers
+from rodi.api.intake_routes import router as intake_router
 from rodi.api.jobs import JobRegistry
+from rodi.api.report_routes import router as report_router
 from rodi.api.routes import router
 from rodi.api.settings import ApiSettings, get_settings
 from rodi.api.store import (
@@ -31,6 +33,7 @@ from rodi.api.store import (
     StoreWriteFailed,
 )
 from rodi.api.uploads import request_cap_bytes
+from rodi.config import get_settings as get_core_settings
 from rodi.contracts import SCHEMA_VERSION
 from rodi.services import Services, get_services
 
@@ -147,6 +150,8 @@ def create_app(
         if id_factory
         else InspectionStore(cfg.inspections_dir)
     )
+    # Evidence root: C's own setting wins, else A's output_dir (where rodi.damage writes l5/ frames and crops).
+    app.state.artifacts_dir = cfg.artifacts_dir or get_core_settings().output_dir
     app.state.registry = JobRegistry(max_pending=cfg.max_pending_jobs)
     app.state.semaphore = threading.Semaphore(cfg.max_concurrent_jobs)
     _register_size_limit(app, request_cap_bytes(cfg))
@@ -155,13 +160,15 @@ def create_app(
         app.add_middleware(
             CORSMiddleware,
             allow_origins=cfg.cors_origins,
-            allow_methods=["GET", "POST", "PUT", "PATCH"],
+            allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE"],
             allow_headers=["*"],
         )
 
     register_error_handlers(app)
     _register_store_handlers(app)
     app.include_router(router)
+    app.include_router(report_router)
+    app.include_router(intake_router)
 
     @app.get("/health", response_model=HealthResponse)
     async def health(request: Request) -> HealthResponse:

@@ -1,4 +1,4 @@
-"""Unit tests for rodi.tread.groove_roi (coin-first groove synthesiser, D-022).
+"""Unit tests for rodi.tread.groove_roi (coin-first groove synthesiser, D-033).
 
 Goal: on a synthetic fixture the function recovers the coin's x-axis exactly
 and places rib_top_y_mean at the row where the bright rib surface sits.

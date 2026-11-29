@@ -16,7 +16,7 @@ Three shots, in order, all **portrait**, all with the tread filling ≥ 70% of t
    down the groove at an angle, not straight down. The main longitudinal groove is roughly centred in the frame;
    include the full width of the tread (shoulder to shoulder).
    Reference object (coin or template, see §2) sits **inside the centre groove**, flat against one wall.
-   *Why the tilt (D-022): the depth cue (`rodi/tread/depth.py`) reads the coin's visible rim band as a vertical
+   *Why the tilt (D-033): the depth cue (`rodi/tread/depth.py`) reads the coin's visible rim band as a vertical
    projection in image coords. A strict top-down shot collapses that projection to zero and the depth saturates at
    the rim-thickness limits (~0.0 or ~3.5 mm). ~30° tilt is enough to recover the parallax without losing the coin's
    circular silhouette the detector needs — coin aspect ratio should still read ≥ 0.75.*
@@ -34,7 +34,7 @@ Framing guide drawn on the app:
   20-40° are flagged `WRONG_TILT` and rejected — depth will be wildly off.
 
 Live checks the app runs before accepting a shot (fail → re-shoot, do not store):
-- Sharpness: Laplacian variance over tread ROI below threshold (35, per D-021) → `BLURRY`.
+- Sharpness: Laplacian variance over tread ROI below threshold (35, per D-032) → `BLURRY`.
 - Exposure: > 2% clipped highlights with a glare spot in the groove → `GLARE`; mean luma < threshold → `UNDEREXPOSED`.
 - Framing: reference detector found the coin/template → otherwise `REFERENCE_NOT_FOUND`.
 - Resolution: shortest side < 1200 px → `LOW_RESOLUTION`.
