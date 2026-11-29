@@ -37,6 +37,7 @@ CROP_SIDE_FACTOR = (
 CROP_MIN_SHORT_SIDE_SHARE = 0.30  # plan: tiny boxes still get >= 30% of the frame's short side as context
 VERIFY_LONG_SIDE_PX = 768  # plan: the verify call sees the crop at 768 px long side
 BOX_COLOUR_BGR = (0, 0, 255)
+PAD_COLOUR_BGR = (128, 128, 128)  # crop area outside the frame: flat neutral grey, clearly "no image here"
 BOX_THICKNESS_PX = 3
 MAX_ID_LEN = 64
 WRITE_FAILED_MESSAGE = "no se pudo guardar la evidencia"
@@ -66,13 +67,16 @@ def crop_box(bbox: BBox, width_px: int, height_px: int) -> tuple[int, int, int]:
 
 
 def make_crop(img: BgrImage, bbox: BBox) -> BgrImage:
-    """Crop per ``crop_box`` with edge-replicate padding, so the bbox centre is the crop centre."""
+    """Crop per ``crop_box``; outside the frame is flat neutral grey, so the bbox centre stays the crop centre.
+
+    Edge replication smeared the border pixels into streaks (reported by C on the evidence sheet).
+    """
     height_px, width_px = img.shape[:2]
     x0, y0, side = crop_box(bbox, width_px, height_px)
     pad_l, pad_t = max(0, -x0), max(0, -y0)
     pad_r, pad_b = max(0, x0 + side - width_px), max(0, y0 + side - height_px)
     if pad_l or pad_t or pad_r or pad_b:
-        img = cv2.copyMakeBorder(img, pad_t, pad_b, pad_l, pad_r, cv2.BORDER_REPLICATE)
+        img = cv2.copyMakeBorder(img, pad_t, pad_b, pad_l, pad_r, cv2.BORDER_CONSTANT, value=PAD_COLOUR_BGR)
     out: BgrImage = img[y0 + pad_t : y0 + pad_t + side, x0 + pad_l : x0 + pad_l + side]
     return np.ascontiguousarray(out)
 
