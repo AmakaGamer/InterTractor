@@ -207,3 +207,53 @@ def test_flank_view_inherits_pass_side_and_ignores_bbox() -> None:
     assert resolve_damage_side(view, 0.05, None) == (Side.RIGHT, 0.9, [])
     unknown = ResolvedView(1.0, 1, V.SIDE, None, 0.0, ())
     assert resolve_damage_side(unknown, 0.05, Side.LEFT)[:2] == (None, 0.0)
+
+
+# ------------------------------------------------------------------ regression: elisenda-like loop (C, 2026-11-29)
+def _elisenda_like_loop() -> list[tuple[float, FrameRead]]:
+    """Structure of a real OpenAI read of a RODI walk-around (front > left > rear > right > front), synthetic.
+
+    It keeps the error the model really made: the opening front-LEFT corner frames say "front points image right".
+    """
+    a, u = F.AWAY_FROM_CAMERA, F.UNKNOWN
+    items = (
+        [(V.FRONT_CORNER, R)] * 5  # front-left corner, mislabelled by the model
+        + [(V.SIDE, L)] * 11  # left flank
+        + [(V.REAR_CORNER, L)] * 3
+        + [(V.REAR, L)]
+        + [(V.REAR, a)] * 3  # rear: the anchor
+        + [(V.REAR_CORNER, a)] * 3
+        + [(V.REAR_CORNER, u)] * 2
+        + [(V.SIDE, u)] * 2
+        + [(V.SIDE, R)] * 3  # right flank
+        + [(V.FRONT_CORNER, R)] * 4
+        + [(V.FRONT, R)] * 4  # front: anchor
+    )
+    return _route(*items)
+
+
+def test_loop_with_mislabelled_front_corner_keeps_both_flanks_on_their_real_side() -> None:
+    views = {v.frame_no: v for v in resolve_views(_elisenda_like_loop(), None)}
+    assert views[10].side is Side.LEFT  # left flank
+    assert views[31].side is Side.RIGHT  # right flank, the side of the real rear-right impact
+    assert views[31].side_conf >= SIDE_CONF_MIN
+    assert views[2].side_conf < SIDE_CONF_MIN  # the contradicted corner never yields a confident side
+
+
+def test_rear_view_damage_on_the_image_right_is_the_cars_right() -> None:
+    views = {v.frame_no: v for v in resolve_views(_elisenda_like_loop(), None)}
+    side, conf, _ = resolve_damage_side(views[21], bbox_cx=0.8, model_side=None)
+    assert side is Side.RIGHT and conf >= SIDE_CONF_MIN
+
+
+def test_every_front_of_car_answer_mirrored_flips_every_side_consistently() -> None:
+    """If a provider read front_of_car the other way round, sides flip consistently: document the risk."""
+    mirrored = [
+        (
+            t_s,
+            read.model_copy(update={"front_of_car": {R: L, L: R}.get(read.front_of_car, read.front_of_car)}),
+        )
+        for t_s, read in _elisenda_like_loop()
+    ]
+    views = {v.frame_no: v for v in resolve_views(mirrored, None)}
+    assert views[31].side is Side.LEFT  # geometry alone cannot detect a global mirror (needs the anchors)
