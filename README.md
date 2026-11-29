@@ -9,7 +9,7 @@ says so (`unmeasurable` + reason) and the app offers manual entry. Nothing is gu
 |---|---|---|---|
 | 1 | Tyre code from text (`205/55 R16 91V`, DOT, XL/M+S…) | done, deterministic parser + full load/speed tables | `rodi/tyre/` |
 | 2 | Tyre code from a sidewall photo | done, vision LLM validated by the L1 parser; held-out photos (gpt-5.5): width 92 %, rim 92 %, load index 67 %, speed 67 %, DOT 2/2, 0 % confident-wrong (see below) | `rodi/tyre/sidewall.py` |
-| 3 | Tread depth, 3 zones per tyre | done; honest at the single-coin method floor (MAE 3.73 mm on our 2-tyre labelled set because every groove exceeds the €2 coin's 3 mm rim cap — see below) | `rodi/tread/` |
+| 3 | Tread depth, 3 zones per tyre | done, 100 % local (OpenCV, no AI API); MAE 0.91 mm on our gauge-labelled zones, 67 % within 1 mm (small set: 2 tyres / 6 zones, see below) | `rodi/tread/` |
 | 4 | Customer report | done, one-page PDF/HTML/JSON in Spanish or Catalan, traffic light per tyre, axle recommendation, tyre age; shared from the phone (see below) | `rodi/report/`, `app/` |
 | 5 | 360° video → damage intake sheet | done, F1 0.61 on RODI's 5 sample cars (see below) | `rodi/damage/` |
 
@@ -50,11 +50,14 @@ testset/
   l1/labels.csv           id,width_mm,aspect_ratio,construction,rim_in,load_index,speed_symbol,markings,dot_week,dot_year
   l2/<id>.jpg|png         one sidewall photo per tyre (id = file name without extension)
   l2/labels.csv           same columns as l1/labels.csv
-  l3/<tyre_id>/*.jpg      1–3 tread photos of one tyre, taken as in docs/capture-protocol.md
+  l3/<tyre_id>/inner.jpg  one tread photo per groove: inner.jpg, centre.jpg, outer.jpg (docs/capture-protocol.md)
   l3/labels.csv           tyre_id,zone,depth_mm          (zone = inner | centre | outer, gauge reading in mm)
   l5/<id>.mp4             one 360° walk-around per vehicle
   l5/<id>.txt             optional reference intake list (same format as RODI's sample .txt files)
 ```
+L3 photos are matched to their groove by file name (`inner`, `centre`, `outer`, also `<tyre_id>_inner.jpg` and
+the `labels.csv` spellings such as `center`, `mid`, `out`). Untagged photos (`1.jpg`) still run, but L3 then guesses
+the zone from where the coin sits and reports it `low_confidence` (D-044).
 Output:
 - **stdout**: one JSON object per element (JSON Lines), sorted keys.
 - `results/lN/<id>.json`: the full result per element (schema in `docs/schema/`, guide in `docs/CONTRACT.md`).
@@ -79,7 +82,7 @@ laptop on the same Wi-Fi (D-008).
 ```bash
 source .venv/bin/activate
 uvicorn rodi.api:app --host 0.0.0.0 --port 8000      # single worker; keep it that way (in-process job queue)
-curl http://localhost:8000/health                    # {"status":"ok", ..., "mocked":["measure_tread"]}
+curl http://localhost:8000/health                    # {"status":"ok", ..., "mocked":[]}
 ipconfig getifaddr en0                               # macOS: the laptop's LAN IP (Windows: ipconfig, Linux: ip a)
 ```
 `/health` lists in `mocked` the modules still served by mocks; set `RODI_USE_MOCKS=1` to force mocks for every level (UI work
@@ -104,8 +107,8 @@ flutter test                                          # widget + unit tests, fak
 flutter run --dart-define=RODI_API_BASE=http://<laptop-ip>:8000          # phone in USB debugging mode
 flutter build apk --debug --dart-define=RODI_API_BASE=http://<laptop-ip>:8000   # APK to install by hand
 ```
-The address can also be typed on the app's first screen ("Continuar" calls `/health`) and says clearly
-and the screen says whether the server is down or the address is wrong. Plain HTTP is allowed only in **debug** builds
+The address can also be typed on the app's first screen ("Continuar" calls `/health`), which says clearly whether
+the server is down or the address is wrong. Plain HTTP is allowed only in **debug** builds
 (`android/app/src/debug/AndroidManifest.xml`); a release build needs HTTPS. If the venue Wi-Fi isolates devices,
 use the phone's hotspot for the laptop, or an HTTPS tunnel (ngrok, Tailscale Funnel) and a release build.
 Permissions asked: camera (photos and video) and microphone (right before the video only: the camera plugin always
@@ -113,8 +116,9 @@ records an audio track; it is kept muted and no sound reaches the server).
 
 **3. The receptionist's flow (target < 3 min hands-on)**
 1. Vehicle: plate and make/model, both optional ("Saltar datos").
-2. Tyres FL → FR → RR → RL: one sidewall photo and one tread photo each, in the in-app camera ("Añadir otra" for a
-   2nd/3rd photo, "Repetir la última" to retake). Photos are downscaled on the phone and uploaded in the background while the
+2. Tyres FL → FR → RR → RL: sidewall and tread photos each, in the in-app camera, guided by a car map and framing
+   guides. The shutter adds a photo to the current step and stays there; the yellow "Siguiente" button moves on
+   ("Repetir la última" retakes; torch button for dark wheel arches) (D-043). Photos are downscaled on the phone and uploaded in the background while the
    receptionist keeps shooting; the queue survives a bad Wi-Fi or an app kill and retries by itself.
 3. 360° walk-around video (stops itself at 90 s).
 4. Review: every value with its certainty in words; anything unreadable or doubtful is one tap away from manual entry
@@ -161,16 +165,17 @@ if the list changes afterwards, the sheet goes back to "Pendiente de firma". A f
   wrong value is ever given with confidence ≥ 0.85; when the model is unsure the field is left empty. A result is `ok` (no receptionist check needed for size and DOT) at confidence ≥ 0.55, a threshold calibrated on our photos (first wrong value at 0.40); on the tuning set with gpt-5.5, 10 of 43 photos are `ok`: no wrong size, load or DOT among them, one wrong speed symbol (D-030, D-038). Experiment
   history: `docs/experiments/l2.md`; labels format and capture protocol: `docs/sidewall-capture.md`.
 - **L3** (tread depth, the tie-breaker): three zones per tyre (`inner`, `centre`, `outer`), mm + uncertainty + status.
-  Capture: 1–3 phone photos per tyre, **€1 or €2 coin edge-down in the groove** as reference, phone tilted ~30° from
-  vertical (D-033 — strict top-down shots collapse the parallax cue and saturate at the rim thickness) — protocol in
-  [docs/capture-protocol.md](docs/capture-protocol.md). Every image passes through
+  Capture (protocol v0.2, [docs/capture-protocol.md](docs/capture-protocol.md)): one photo per zone, a **€2 coin
+  standing upright in the groove, face toward the camera**; depth = coin diameter − the part of the coin visible above
+  the rib top, with the coin itself as the mm/px scale. Each photo carries its zone (file name in the test set, a
+  `zones` form field in the API, D-044); an untagged photo still runs but its zone is guessed and flagged
+  `low_confidence`. Every image passes through
   [rodi/tread/quality.py](rodi/tread/quality.py) (Laplacian-variance sharpness re-calibrated against real phone
   shots per D-032, exposure, glare, resolution) and unusable photos surface as flags on the `TreadResult`, never as
   a crash. Measurement pipeline: scale-aware gold-HSV + HoughCircles coin detector (17/17 on our real photos,
-  D-032), coin-first ROI that bypasses the global groove detector when a coin is present (D-033), visible-rim-band
-  depth estimator, per-tyre aggregator. Known floor: the single-coin method saturates at `CoinSpec.rim_mm` (~3.5 mm
-  for €1, ~3.0 mm for €2); all six zones of our 2-tyre labelled set sit above that floor (4.4–5.5 mm), so the
-  pipeline honestly reports `VALUE_CLAMPED` on each — a method limit, not a bug. Eval harness
+  D-032), coin-first groove ROI (D-033), rib-top detection in strips beside the coin, per-tyre aggregation of several
+  photos by confidence. **Accuracy on our gauge-labelled set: MAE 0.91 mm, bias +0.12 mm, 50 % of zones within
+  0.5 mm, 67 % within 1.0 mm** — only 2 tyres / 6 zones, so treat it as indicative. Eval harness
   [eval/l3_eval.py](eval/l3_eval.py) reports MAE overall and per zone, bias, % ≤ 0.5 mm and ≤ 1.0 mm, worst 5, and
   the share of `unmeasurable` outputs over leave-one-tyre-out splits. Accuracy log:
   [docs/experiments/l3.md](docs/experiments/l3.md). Run just L3:
@@ -204,7 +209,7 @@ if the list changes afterwards, the sheet goes back to "Pendiente de firma". A f
 |---|---|---|---|
 | Google Gemini API (`google-genai` 3.6.1) | supported for L2/L5, **not used** in our results or demo | `gemini-3.6-flash` via `RODI_VLM_PROVIDER=gemini` (reachable 2026-11-28, D-020) | not validated on our evals (quota/503 on the measuring days); D-029 keeps it off until it is |
 | OpenAI API (`openai` 3.60.0, Responses API) | L2 sidewall reading, L5 damage survey/detect/verify | L5: `gpt-5.4-mini` via `RODI_VLM_PROVIDER=openai` + `RODI_VLM_MODEL` (D-029); L2: `gpt-5.5` via `RODI_L2_MODEL` (D-038) | **primary**: every L2/L5 number in this README was measured with these; strict JSON-schema output, temperature 0 |
-| — (none for L3) | tread depth is 100 % local | OpenCV HoughCircles + HSV coin detector, luminance shoulder-row ROI, visible-rim-band depth | no external API; see the L3 bullet above |
+| — (none for L3) | tread depth is 100 % local | OpenCV HoughCircles + HSV coin detector, coin-first groove ROI, face-on coin depth (diameter − visible part) | no external API; see the L3 bullet above |
 
 Classical (local, no external service): OpenCV (`opencv-python-headless` 5.1) for video decoding, frame sampling and
 sharpness; Pillow + `pillow-heif` for image decoding and crops; `fpdf2` (with the embedded DejaVu Sans font) for the report and intake-sheet PDFs. The app and the API (L4 report, L5 sheet, signature) use no external service. All model calls go through one module, `rodi/llm.py`.
@@ -218,5 +223,6 @@ instructions.
 
 ## Repository map
 `rodi/contracts.py` (the single data contract, Pydantic) · `rodi/cli.py` + `rodi/scoring.py` (correction script) ·
-`rodi/llm.py` (vision-model client) · `rodi/tyre/` (L1/L2) · `rodi/damage/` (L5) · `rodi/api/` (FastAPI) · `app/`
+`rodi/llm.py` (vision-model client) · `rodi/tyre/` (L1/L2) · `rodi/tread/` (L3) · `rodi/report/` (L4 report, L5
+sheet PDFs) · `rodi/damage/` (L5) · `rodi/api/` (FastAPI) · `app/`
 (Flutter) · `eval/` (accuracy scripts) · `docs/` (`CONTRACT.md`, `DECISIONS.md`, `PLAN.md`, `experiments/`).

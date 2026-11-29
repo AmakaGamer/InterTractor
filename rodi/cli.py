@@ -49,6 +49,7 @@ from rodi.contracts import (
     RunSummary,
     Status,
     TreadResult,
+    TreadZone,
     TyreCodeResult,
     TyrePosition,
     WalkaroundResult,
@@ -171,6 +172,15 @@ def _prefix_groups(files: Sequence[Path]) -> dict[str, list[Path]]:
     return groups
 
 
+def tread_zone_of(path: Path) -> TreadZone | None:
+    """Groove a tread photo shows, from its name (D-044): ``inner.jpg``, ``FL_centre.jpg``, ``FL-out.png``; else None.
+
+    Same spellings as the ``zone`` column of ``labels.csv`` (``scoring.ZONE_ALIASES``).
+    """
+    zone = scoring.zone_key(re.split(r"[_-]", path.stem)[-1])
+    return TreadZone(zone) if zone is not None else None
+
+
 def group_tyre_photos(files: Sequence[Path], *, prefix: str | None, folder_id: str | None) -> list[Element]:
     """Group the photos of one folder (or loose files) into tyres; see D-010.
 
@@ -180,6 +190,9 @@ def group_tyre_photos(files: Sequence[Path], *, prefix: str | None, folder_id: s
     """
 
     def eid(key: str) -> str:
+        # ``l3/FL/FL_inner.jpg``: the tyre is already named by its folder -> ``FL``, not ``FL_FL``.
+        if prefix and (prefix == key or prefix.endswith(f"_{key}")):
+            return safe_id(prefix)
         return safe_id(f"{prefix}_{key}" if prefix else key)
 
     if any(_PHOTO_SUFFIX.match(f.stem) for f in files):
@@ -265,6 +278,12 @@ def run_element(
         if level == 2:
             return services.read_sidewall(el.files, element_id=el.element_id, position=position)
         if level == 3:
+            zones = [tread_zone_of(f) for f in el.files]
+            if any(z is not None for z in zones):
+                return services.measure_tread(
+                    el.files, element_id=el.element_id, position=position, zones=zones
+                )
+            # Untagged photos: call without ``zones`` so measurers predating D-044 still work.
             return services.measure_tread(el.files, element_id=el.element_id, position=position)
         return services.analyse_walkaround(el.files[0], element_id=el.element_id, kind=kind)
     except Exception as exc:

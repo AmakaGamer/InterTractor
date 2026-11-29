@@ -322,3 +322,14 @@ def test_tyre_inspection_rejects_mismatched_positions() -> None:
 def test_artifact_refs_cannot_escape_the_artifact_root(ref: str) -> None:
     with pytest.raises(ValidationError):
         Evidence(timestamp_s=1.0, frame_ref=ref)
+
+
+def test_tread_measurer_accepts_optional_zones_d043() -> None:
+    """D-044 is additive: the old call and the call with one zone per photo give a valid, equal mock result."""
+    from rodi.contracts import TreadZone
+
+    photos = [Path("FL_inner.jpg"), Path("FL_2.jpg")]
+    old = mocks.measure_tread(photos, element_id="FL")
+    new = mocks.measure_tread(photos, element_id="FL", zones=[TreadZone.INNER, None])
+    assert TreadResult.model_validate_json(new.model_dump_json()) == new
+    assert new.model_dump(exclude={"meta"}) == old.model_dump(exclude={"meta"})

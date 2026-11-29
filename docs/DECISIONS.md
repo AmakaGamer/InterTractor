@@ -503,3 +503,35 @@ Template:
 - **Why:** the user found auto-advance unintuitive (pressing the shutter again is the natural way to keep shooting) and the report looked generic.
 - **Alternatives:** keep auto-advance with an "Añadir otra" button (old flow, rejected by the user).
 - **Impact:** **C only** (`app/`). Removed keys: `add-another`, `kind-sidewall`, `kind-tread`, `shot-feedback`, `summaryVerify`. The report fetches inspection + intake best-effort for zones/DOT/damages (no contract change). Tyre-level "Confirmar" would need an API/controller change (not done).
+
+## D-044 · L3: every tread photo carries its zone end to end (`zones=`); zoned `testset/l3/` layout
+- **When / who:** Sun 2026-11-29 · A (contract, CLI) on B's proposal (drafted as "D-039", then "D-043", before C took those numbers)
+- **Status:** active (contract, L3, CLI, API field); the app's 3-shot tread step (C) pending
+- **Decision:**
+  1. **Contract (A, additive, `SCHEMA_VERSION` stays `1.0`, no output change):** `TreadMeasurer.__call__` gains
+     `zones: Sequence[TreadZone | None] | None = None`, parallel to `images` (`zones[i]` = groove the coin sits in on
+     `images[i]`; `None` = unknown). The L3 mock accepts and ignores it.
+  2. **L3 (B, PR #1 `b/l3-zone-tag`):** `rodi.tread.measure_tread(zones=...)` applies one zone per photo; untagged
+     photos fall back to the filename suffix, then to the image-thirds guess, which is reported `low_confidence` with
+     a "tag the photo" flag. Default coin is now €2 (`COIN_EUR2`); the CLI/API had been measuring with €1 sizes.
+  3. **CLI / test set (A, extends D-018):** canonical layout `testset/l3/<tyre_id>/inner.jpg`, `centre.jpg`,
+     `outer.jpg` (also `<tyre_id>_inner.jpg` and the `labels.csv` zone spellings: center/middle/mid, in/int/interior,
+     out/ext/exterior). `rodi.cli.tread_zone_of` reads the last `_`/`-` token of the file name with
+     `scoring.zone_key`; the CLI passes `zones=` **only when at least one photo is tagged**, so measurers without the
+     argument keep working. `l3/FL/FL_inner.jpg` is now tyre `FL` (was `FL_FL`, which never matched its labels).
+     Untagged layouts of D-010/D-018 (`l3/FL/1.jpg`) still work, with guessed zones.
+  4. **API (done on `a/d039-zones`, in C's `rodi/api/` for C to review) + app (C, pending):** optional repeated multipart field `zones` on
+     `POST /inspections/{id}/tyres/{position}/tread` (one per file, same order; missing/invalid → `None`, never 422)
+     forwarded as `services.measure_tread(..., zones=...)`; the app's tread step becomes 3 guided shots per tyre
+     ("Moneda de 2 € en el surco interior / central / exterior", coin face toward the camera, no tilt), each upload
+     sending its zone. Capture protocol v0.2 (`docs/capture-protocol.md`, B) describes the shots.
+- **Why:** L3's 0.91 mm MAE (6 labelled zones) is measured with the zone known; the CLI and API called
+  `measure_tread` without it, so zones were guessed from image thirds, a heuristic B's own commit calls broken.
+  Wrong zone ⇒ wrong per-zone score, and per zone is our primary L3 output (D-018).
+- **Alternatives:** filename only, no contract change (works for the CLI; the API stores uploads without client
+  filenames, so the app needs the field); one photo with three coins (coins shade each other, zone still a guess);
+  keep guessing (wrong per-zone values in the graded run).
+- **Impact:** **A:** done here (contract, mock, CLI, fixture tyre `l3/RL/`, README, `docs/CONTRACT.md`).
+  **B:** merge PR #1 first (the real `measure_tread` needs the argument before the CLI sends it for tagged photos);
+  run `/eval-l3`. **C:** review the API field; build the 3-shot tread step that sends `zones`; until then app readings come back
+  `low_confidence` / needs verification. **Graders:** name tread photos by groove.
